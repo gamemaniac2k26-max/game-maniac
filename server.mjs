@@ -23,7 +23,8 @@ const pool = mysql.createPool({
 // Create tables on first start. If the database is not reachable yet (e.g. env vars
 // not set), keep serving the site and retry, instead of crashing.
 const schema = fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8')
-  .split(';').map((s) => s.replace(/--.*$/gm, '').trim()).filter(Boolean);
+  .replace(/--.*$/gm, '') // strip comments first (they may contain ';')
+  .split(';').map((s) => s.trim()).filter(Boolean);
 let dbReady = false;
 async function initDb() {
   try {

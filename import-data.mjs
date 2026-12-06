@@ -29,7 +29,10 @@ const conn = await mysql.createConnection({
   multipleStatements: true,
 });
 
-await conn.query(fs.readFileSync(new URL('./schema.sql', import.meta.url), 'utf8'));
+for (const stmt of fs.readFileSync(new URL('./schema.sql', import.meta.url), 'utf8')
+  .replace(/--.*$/gm, '').split(';').map((s) => s.trim()).filter(Boolean)) {
+  await conn.query(stmt);
+}
 
 const now = Date.now();
 let total = 0;
