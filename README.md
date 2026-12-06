@@ -1,75 +1,59 @@
-# Gaming Zone — Daily Log
+# Game Maniac — Gaming Zone café dashboard
 
-Simple web app to replace your Google Sheet for daily gaming cafe entries.
+React + Vite + Tailwind dashboard for sessions, bookings, food & drinks, expenses and fund entries.
 
-Works on **phone and PC**. Add customers in a few taps. Totals calculate automatically.
+**Hosting:** one Node.js app on Hostinger. `server.mjs` (Express) serves the built site from `dist/`
+and a small JSON API under `/api`. Data is stored in **MySQL** (Hostinger). Firebase is no longer used.
 
-## What it does
+```
+Browser (React)  ──fetch /api──►  server.mjs (Express)  ──►  MySQL
+```
 
-- Daily session log (name, type, console, time, price, drinks/chips/food)
-- Auto **Total**
-- Payment mode + status (Paid / Pending / Credit)
-- Day totals: Total · Cash · UPI · Pending · Credit
-- Edit / delete any entry
-- Settings: shop name, console list, optional PIN
-- **Cloud sync** with Firebase (optional but recommended)
+- `src/lib/apiDb.ts` — same function names the app used from `firebase/firestore`
+  (`doc`, `collection`, `query`, `where`, `getDoc(s)`, `setDoc`, `deleteDoc`, `onSnapshot`),
+  backed by the API. Live updates poll a per-collection version every 4 s (16 s in background tabs).
+- `src/lib/storage.ts` — unchanged app logic; only its imports point to `apiDb.ts`.
+- `schema.sql` — 2 tables (`documents`, `collection_versions`); created automatically on server start.
 
-## Quick start (this computer)
-
+## Local development
 ```bash
-nvm use 20   # or any Node 20+
 npm install
-npm run dev
+cp .env.example .env        # fill DB_* for a local MySQL
+npm run build && npm start  # http://localhost:3000
 ```
+For hot reload, run `npm start` and in another terminal `npm run dev`
+(set `VITE_API_BASE=http://localhost:3000/api` in `.env`).
 
-Open the local URL shown in the terminal. You can use the app immediately in **local mode**.
+## Deploy on Hostinger
+1. hPanel → **Databases → MySQL Databases**: create a database and user.
+2. hPanel → **Websites → Web Apps → Add**: import this GitHub repo.
+   - Framework / app type: **Express** (Node.js), Node **20+**
+   - Build command: `npm run build`   ·   Start / entry: `npm start` (`server.mjs`)
+3. **Environment variables:** `DB_HOST`, `DB_PORT` (3306), `DB_USER`, `DB_PASSWORD`, `DB_NAME`.
+   Optional `APP_TOKEN` (also set `VITE_APP_TOKEN` to the same value before building).
+4. Deploy. Pushes to `main` redeploy automatically.
 
-## Make data live on phone + PC (Firebase)
+## Moving data from Firestore (one time)
+1. Firebase Console → Project settings → Service accounts → **Generate new private key**
+   → save as `serviceAccount.json` in a folder **outside git** (it is also git-ignored).
+2. In that folder: `npm init -y && npm install firebase-admin`, copy `scripts/export-firestore.cjs` there,
+   run `node export-firestore.cjs` → `firestore-export.json`.
+   (Free plan: if the daily read quota is used up, run it after the reset at 1:30 PM IST.)
+3. Import into MySQL (enable **Remote MySQL** for your IP in hPanel first):
+   ```bash
+   DB_HOST=... DB_USER=... DB_PASSWORD=... DB_NAME=... npm run import-data -- firestore-export.json
+   ```
 
-1. Create a free project at [Firebase Console](https://console.firebase.google.com/)
-2. Enable **Firestore Database** (start in test mode, then paste rules from `firestore.rules`)
-3. Project settings → Your apps → **Web app** → copy config
-4. Copy `.env.example` to `.env` and fill values:
+## API
+| Method | Path | Body / query | Returns |
+|---|---|---|---|
+| GET | `/api/:col` | `?where=[["date","==","2026-12-06"]]` | `{ version, docs:[{id,data}] }` |
+| GET | `/api/:col/_version` | | `{ version }` |
+| GET | `/api/:col/:id` | | `{ exists, id, data }` or 404 |
+| PUT | `/api/:col/:id` | `{ data, merge }` | `{ ok }` |
+| DELETE | `/api/:col/:id` | | `{ ok }` |
 
-```env
-VITE_FIREBASE_API_KEY=...
-VITE_FIREBASE_AUTH_DOMAIN=...
-VITE_FIREBASE_PROJECT_ID=...
-VITE_FIREBASE_STORAGE_BUCKET=...
-VITE_FIREBASE_MESSAGING_SENDER_ID=...
-VITE_FIREBASE_APP_ID=...
-```
+Collections: `sessions`, `bookings`, `customers`, `inventory`, `expenses`, `fundEntries`, `meta` (doc `settings`).
 
-5. Restart `npm run dev`
-6. Header should show **Live sync on**
-
-If Firestore asks for an index (`date` + `createdAt`), open the link in the error and create it.
-
-## Deploy (free)
-
-### Vercel
-
-```bash
-npm run build
-npx vercel
-```
-
-Add the same `VITE_FIREBASE_*` values in Vercel project env settings.
-
-### Netlify / Firebase Hosting
-
-Same idea: build with `npm run build`, host the `dist` folder, set env vars before build.
-
-## Daily use
-
-1. Open the site on phone or PC
-2. Tap **+** → enter name, console, prices → Save
-3. Totals update at the top
-4. Change day with arrows / date picker
-5. Settings → manage console list
-
-## Notes
-
-- Without Firebase, data stays in that browser only (use Settings → Backup)
-- With Firebase, the same data appears on every device
-- Later you can add login, subscriptions, and bookings — this version keeps only the daily work simple
+**Security note:** like the old Firestore rules (open read/write), the API is open to anyone who knows
+the URL; the PIN only locks the UI. Set `APP_TOKEN` for basic protection.

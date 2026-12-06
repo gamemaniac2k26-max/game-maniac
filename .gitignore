@@ -26,3 +26,7 @@ dist-ssr
 *.sln
 *.sw?
 .firebase/
+
+# Firebase export credentials and data (never commit)
+serviceAccount*.json
+firestore-export*.json

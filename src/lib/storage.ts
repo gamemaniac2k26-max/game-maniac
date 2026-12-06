@@ -1,4 +1,4 @@
-import type { Unsubscribe } from 'firebase/firestore'
+import type { Unsubscribe } from './apiDb'
 import type {
   AppSettings,
   Booking,
@@ -201,8 +201,8 @@ async function upsertCustomerRecord(sessionLike: {
 
   const db = await getDb()
   if (!db) return
-  // One merge write — no extra read (saves free-tier quota).
-  const { doc, setDoc } = await import('firebase/firestore')
+  // One merge write — no extra read.
+  const { doc, setDoc } = await import('./apiDb')
   const now = Date.now()
   await setDoc(
     doc(db, 'customers', id),
@@ -242,7 +242,7 @@ export async function purgeInvalidCustomers(): Promise<number> {
 
   const db = await getDb()
   if (!db) return 0
-  const { collection, deleteDoc, getDocs } = await import('firebase/firestore')
+  const { collection, deleteDoc, getDocs } = await import('./apiDb')
   const snap = await getDocs(collection(db, 'customers'))
   let removed = 0
   await Promise.all(
@@ -300,7 +300,7 @@ export function subscribeCustomers(
         purged = true
         await purgeInvalidCustomers()
       }
-      const { collection, onSnapshot } = await import('firebase/firestore')
+      const { collection, onSnapshot } = await import('./apiDb')
       unsub = onSnapshot(
         collection(db, 'customers'),
         (snap) => {
@@ -328,7 +328,7 @@ export async function loadSessionsInRange(startDate: string, endDate: string): P
   }
   const db = await getDb()
   if (!db) return []
-  const { collection, getDocs, query, where } = await import('firebase/firestore')
+  const { collection, getDocs, query, where } = await import('./apiDb')
   const byDate = query(
     collection(db, 'sessions'),
     where('date', '>=', startDate),
@@ -393,7 +393,7 @@ export async function saveCustomer(customer: Customer): Promise<void> {
   }
   const db = await getDb()
   if (!db) return
-  const { doc, setDoc } = await import('firebase/firestore')
+  const { doc, setDoc } = await import('./apiDb')
   await setDoc(doc(db, 'customers', row.id), row, { merge: true })
 }
 
@@ -405,7 +405,7 @@ export async function removeCustomer(id: string): Promise<void> {
   }
   const db = await getDb()
   if (!db) return
-  const { deleteDoc, doc } = await import('firebase/firestore')
+  const { deleteDoc, doc } = await import('./apiDb')
   await deleteDoc(doc(db, 'customers', id))
 }
 
@@ -432,7 +432,7 @@ export async function renameCustomer(id: string, nextName: string): Promise<Cust
 
   const db = await getDb()
   if (!db) return null
-  const { doc, getDoc, setDoc } = await import('firebase/firestore')
+  const { doc, getDoc, setDoc } = await import('./apiDb')
   const ref = doc(db, 'customers', id)
   const snap = await getDoc(ref)
   if (!snap.exists()) return null
@@ -477,7 +477,7 @@ export function subscribeSessions(
     try {
       const db = await getDb()
       if (!db || cancelled) return
-      const { collection, onSnapshot, query, where } = await import('firebase/firestore')
+      const { collection, onSnapshot, query, where } = await import('./apiDb')
       // Mobile app stores dateKey; web stores date. Listen to both.
       const byDate = query(collection(db, 'sessions'), where('date', '==', date))
       const byDateKey = query(collection(db, 'sessions'), where('dateKey', '==', date))
@@ -527,7 +527,7 @@ export function subscribeSessions(
   }
 }
 
-/** Friendly message when Spark free daily quota is hit. */
+/** Friendly message for save/load errors. */
 export function formatFirebaseError(err: unknown): string {
   const code =
     err && typeof err === 'object' && 'code' in err
@@ -538,7 +538,10 @@ export function formatFirebaseError(err: unknown): string {
     code.includes('resource-exhausted') ||
     /resource.?exhausted|quota|exceeded their daily quota/i.test(message)
   ) {
-    return 'Firebase free daily limit reached (reads/writes). Saving is blocked until the quota resets (~1:30 PM IST) or you upgrade the project to Blaze. Data is safe — try again after reset.'
+    return 'Server is busy. Please try again in a moment.'
+  }
+  if (/failed to fetch|networkerror|load failed/i.test(message)) {
+    return 'Cannot reach the server. Check the internet connection and try again.'
   }
   return message
 }
@@ -556,7 +559,7 @@ export async function saveSession(session: Session): Promise<void> {
   }
   const db = await getDb()
   if (!db) return
-  const { doc, setDoc } = await import('firebase/firestore')
+  const { doc, setDoc } = await import('./apiDb')
   try {
     await setDoc(doc(db, 'sessions', session.id), sessionToFirestore(session))
   } catch (err) {
@@ -574,7 +577,7 @@ export async function removeSession(id: string): Promise<void> {
   }
   const db = await getDb()
   if (!db) return
-  const { deleteDoc, doc } = await import('firebase/firestore')
+  const { deleteDoc, doc } = await import('./apiDb')
   await deleteDoc(doc(db, 'sessions', id))
 }
 
@@ -597,7 +600,7 @@ export function subscribeSettings(
     try {
       const db = await getDb()
       if (!db || cancelled) return
-      const { doc, onSnapshot } = await import('firebase/firestore')
+      const { doc, onSnapshot } = await import('./apiDb')
       unsub = onSnapshot(
         doc(db, 'meta', 'settings'),
         (snap) => {
@@ -628,7 +631,7 @@ export async function saveSettings(settings: AppSettings): Promise<void> {
   }
   const db = await getDb()
   if (!db) return
-  const { doc, setDoc } = await import('firebase/firestore')
+  const { doc, setDoc } = await import('./apiDb')
   await setDoc(doc(db, 'meta', 'settings'), settings)
 }
 
@@ -657,7 +660,7 @@ export function subscribeBookings(
     try {
       const db = await getDb()
       if (!db || cancelled) return
-      const { collection, onSnapshot, query, where } = await import('firebase/firestore')
+      const { collection, onSnapshot, query, where } = await import('./apiDb')
       const q = query(collection(db, 'bookings'), where('date', '==', date))
       unsub = onSnapshot(
         q,
@@ -692,7 +695,7 @@ export async function saveBooking(booking: Booking): Promise<void> {
   }
   const db = await getDb()
   if (!db) return
-  const { doc, setDoc } = await import('firebase/firestore')
+  const { doc, setDoc } = await import('./apiDb')
   const { id, ...data } = booking
   try {
     await setDoc(doc(db, 'bookings', id), data)
@@ -710,7 +713,7 @@ export async function removeBooking(id: string): Promise<void> {
   }
   const db = await getDb()
   if (!db) return
-  const { deleteDoc, doc } = await import('firebase/firestore')
+  const { deleteDoc, doc } = await import('./apiDb')
   await deleteDoc(doc(db, 'bookings', id))
 }
 
@@ -738,7 +741,7 @@ export function subscribeInventory(
     try {
       const db = await getDb()
       if (!db || cancelled) return
-      const { collection, onSnapshot } = await import('firebase/firestore')
+      const { collection, onSnapshot } = await import('./apiDb')
       unsub = onSnapshot(
         collection(db, 'inventory'),
         (snap) => {
@@ -774,7 +777,7 @@ export async function saveInventoryItem(item: InventoryItem): Promise<void> {
   }
   const db = await getDb()
   if (!db) return
-  const { doc, setDoc } = await import('firebase/firestore')
+  const { doc, setDoc } = await import('./apiDb')
   const { id, ...data } = item
   await setDoc(doc(db, 'inventory', id), data)
 }
@@ -787,7 +790,7 @@ export async function removeInventoryItem(id: string): Promise<void> {
   }
   const db = await getDb()
   if (!db) return
-  const { deleteDoc, doc } = await import('firebase/firestore')
+  const { deleteDoc, doc } = await import('./apiDb')
   await deleteDoc(doc(db, 'inventory', id))
 }
 
@@ -801,9 +804,7 @@ export async function replaceFoodMenu(items: InventoryItem[]): Promise<void> {
   }
   const db = await getDb()
   if (!db) return
-  const { collection, deleteDoc, doc, getDocs, query, setDoc, where } = await import(
-    'firebase/firestore'
-  )
+  const { collection, deleteDoc, doc, getDocs, query, setDoc, where } = await import('./apiDb')
   const snap = await getDocs(query(collection(db, 'inventory'), where('category', '==', 'food')))
   await Promise.all(snap.docs.map((d) => deleteDoc(d.ref)))
   await Promise.all(
@@ -831,7 +832,7 @@ export async function adjustInventoryStock(id: string, delta: number): Promise<v
   }
   const db = await getDb()
   if (!db) return
-  const { doc, getDoc, setDoc } = await import('firebase/firestore')
+  const { doc, getDoc, setDoc } = await import('./apiDb')
   const ref = doc(db, 'inventory', id)
   const snap = await getDoc(ref)
   if (!snap.exists()) return
@@ -892,7 +893,7 @@ export function subscribeExpenses(
     try {
       const db = await getDb()
       if (!db || cancelled) return
-      const { collection, onSnapshot } = await import('firebase/firestore')
+      const { collection, onSnapshot } = await import('./apiDb')
       unsub = onSnapshot(
         collection(db, 'expenses'),
         (snap) => {
@@ -927,7 +928,7 @@ export async function saveExpense(expense: Expense): Promise<void> {
   }
   const db = await getDb()
   if (!db) return
-  const { doc, setDoc } = await import('firebase/firestore')
+  const { doc, setDoc } = await import('./apiDb')
   const { id, ...data } = row
   await setDoc(doc(db, 'expenses', id), data)
 }
@@ -940,7 +941,7 @@ export async function removeExpense(id: string): Promise<void> {
   }
   const db = await getDb()
   if (!db) return
-  const { deleteDoc, doc } = await import('firebase/firestore')
+  const { deleteDoc, doc } = await import('./apiDb')
   await deleteDoc(doc(db, 'expenses', id))
 }
 
@@ -957,7 +958,7 @@ export async function loadExpensesInRange(
   }
   const db = await getDb()
   if (!db) return []
-  const { collection, getDocs, query, where } = await import('firebase/firestore')
+  const { collection, getDocs, query, where } = await import('./apiDb')
   const q = query(
     collection(db, 'expenses'),
     where('date', '>=', startDate),
@@ -992,7 +993,7 @@ export function subscribeFundEntries(
     try {
       const db = await getDb()
       if (!db || cancelled) return
-      const { collection, onSnapshot } = await import('firebase/firestore')
+      const { collection, onSnapshot } = await import('./apiDb')
       unsub = onSnapshot(
         collection(db, 'fundEntries'),
         (snap) => {
@@ -1027,7 +1028,7 @@ export async function saveFundEntry(entry: FundEntry): Promise<void> {
   }
   const db = await getDb()
   if (!db) return
-  const { doc, setDoc } = await import('firebase/firestore')
+  const { doc, setDoc } = await import('./apiDb')
   const { id, ...data } = row
   await setDoc(doc(db, 'fundEntries', id), data)
 }
@@ -1040,7 +1041,7 @@ export async function removeFundEntry(id: string): Promise<void> {
   }
   const db = await getDb()
   if (!db) return
-  const { deleteDoc, doc } = await import('firebase/firestore')
+  const { deleteDoc, doc } = await import('./apiDb')
   await deleteDoc(doc(db, 'fundEntries', id))
 }
 
@@ -1069,7 +1070,7 @@ async function pushBundleToCloud(data: {
 }): Promise<void> {
   const db = await getDb()
   if (!db) return
-  const { doc, setDoc } = await import('firebase/firestore')
+  const { doc, setDoc } = await import('./apiDb')
   if (data.settings) {
     await setDoc(doc(db, 'meta', 'settings'), data.settings)
   }
@@ -1124,7 +1125,7 @@ export async function importAllLocal(raw: string): Promise<void> {
 
 const MIGRATE_FLAG = 'gz_local_merged_to_cloud_v2'
 
-/** Upload this browser's localStorage entries into Firestore (merge by id). */
+/** Upload this browser's localStorage entries to the server (merge by id). */
 export async function migrateLocalToCloudIfNeeded(): Promise<{
   migrated: boolean
   sessions: number

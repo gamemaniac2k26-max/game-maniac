@@ -185,7 +185,7 @@ export function SettingsPage({
           <section className="surface p-4">
             <div className="mb-3 flex items-center gap-2 text-sm font-semibold">
               {mode === 'cloud' ? <Cloud size={16} /> : <HardDrive size={16} />}
-              Storage: {mode === 'cloud' ? 'Cloud (Firebase) · Live' : 'This device only'}
+              Storage: {mode === 'cloud' ? 'Cloud (Hostinger server) · Live' : 'This device only'}
             </div>
             <p className="text-sm text-[var(--muted)]">
               {mode === 'cloud'

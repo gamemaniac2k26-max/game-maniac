@@ -6,17 +6,16 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "start": "node server.mjs",
     "lint": "oxlint",
     "preview": "vite preview",
-    "deploy": "npm run build && firebase deploy",
-    "deploy:hosting": "npm run build && firebase deploy --only hosting",
-    "deploy:rules": "firebase deploy --only firestore:rules",
-    "go-live": "node scripts/setup-live.mjs"
+    "import-data": "node import-data.mjs"
   },
   "dependencies": {
     "date-fns": "^4.4.0",
-    "firebase": "^13.4.0",
+    "express": "^5.1.0",
     "lucide-react": "^1.86.0",
+    "mysql2": "^3.14.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "recharts": "^3.11.3",
@@ -33,5 +32,8 @@
     "typescript": "~7.0.2",
     "vite": "^8.4.0",
     "vite-plugin-pwa": "^2.0.0"
+  },
+  "engines": {
+    "node": ">=20"
   }
 }
