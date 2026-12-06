@@ -20,10 +20,29 @@ const pool = mysql.createPool({
   charset: 'utf8mb4',
 });
 
-// Create tables on first start
+// Create tables on first start. If the database is not reachable yet (e.g. env vars
+// not set), keep serving the site and retry, instead of crashing.
 const schema = fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8')
   .split(';').map((s) => s.replace(/--.*$/gm, '').trim()).filter(Boolean);
-for (const stmt of schema) await pool.query(stmt);
+let dbReady = false;
+async function initDb() {
+  try {
+    if (!process.env.DB_USER || !process.env.DB_NAME) throw new Error('DB_USER / DB_NAME not set');
+    for (const stmt of schema) await pool.query(stmt);
+    dbReady = true;
+    console.log('Database ready');
+  } catch (err) {
+    console.error(`Database not ready: ${err.message}. Retrying in 30 s.`);
+    setTimeout(initDb, 30_000);
+  }
+}
+void initDb();
+
+app.get('/api/_health', (req, res) => res.json({ ok: true, db: dbReady }));
+app.use('/api', (req, res, next) => {
+  if (!dbReady) return res.status(503).json({ error: 'database not ready' });
+  next();
+});
 
 const NAME = /^[A-Za-z0-9_-]{1,64}$/;
 const ID = /^[^/]{1,191}$/;
