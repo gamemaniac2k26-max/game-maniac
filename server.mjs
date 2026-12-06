@@ -39,22 +39,7 @@ async function initDb() {
 }
 void initDb();
 
-// Temporary: allow the old Firebase-hosted site to push data here during migration.
-const MIGRATION_ORIGINS = (process.env.MIGRATION_ORIGINS ||
-  'https://game-maniac-2k26.web.app,https://game-maniac-2k26.firebaseapp.com').split(',').map((s) => s.trim()).filter(Boolean);
-app.use('/api', (req, res, next) => {
-  const origin = req.get('origin');
-  if (origin && MIGRATION_ORIGINS.includes(origin)) {
-    res.setHeader('Access-Control-Allow-Origin', origin);
-    res.setHeader('Vary', 'Origin');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, PUT, DELETE, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-app-token');
-    if (req.method === 'OPTIONS') return res.sendStatus(204);
-  }
-  next();
-});
-
-app.get('/api/_health',(req, res) => res.json({ ok: true, db: dbReady }));
+app.get('/api/_health', (req, res) => res.json({ ok: true, db: dbReady }));
 app.use('/api', (req, res, next) => {
   if (!dbReady) return res.status(503).json({ error: 'database not ready' });
   next();
