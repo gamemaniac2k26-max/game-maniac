@@ -18,6 +18,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   ],
   types: ['Solo', '2 Player', '3 Player', '4 Player'],
   paymentModes: ['Cash', 'UPI', 'Card'],
+  games: [],
 }
 
 export function uid(): string {

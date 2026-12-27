@@ -21,6 +21,7 @@ import { ConflictDialog } from './ConflictDialog'
 import { CustomerNameInput } from './CustomerNameInput'
 import { SaleLinesPicker } from './SaleLinesPicker'
 import { Time12Input } from './Time12Input'
+import { GamePicker } from './GamePicker'
 
 const DURATION_PRESETS = [
   { label: '30m', minutes: 30 },
@@ -429,13 +430,12 @@ export function GroupForm({
                         placeholder="0"
                       />
                     </div>
-                    <div>
-                      <label className="field-label">Game</label>
-                      <input
-                        className="field"
+                    <div className="col-span-2">
+                      <label className="field-label">Games (pick one or more)</label>
+                      <GamePicker
                         value={station.game}
-                        onChange={(e) => updateStation(station.id, { game: e.target.value })}
-                        placeholder="Optional"
+                        options={settings.games}
+                        onChange={(next) => updateStation(station.id, { game: next })}
                       />
                     </div>
                   </div>

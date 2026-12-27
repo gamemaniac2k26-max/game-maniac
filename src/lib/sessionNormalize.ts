@@ -1,4 +1,4 @@
-import type { PaymentMode, SaleLine, Session, SessionStatus } from '../types'
+import type { GamePlay, PaymentMode, PaymentRecord, SaleLine, Session, SessionStatus } from '../types'
 import { normalizeSessionType, saleLinesTotal } from '../types'
 
 function toMillis(value: unknown): number {
@@ -34,6 +34,39 @@ function mapPayment(raw: string): PaymentMode {
   return 'Cash'
 }
 
+function normalizeGames(raw: unknown): GamePlay[] | undefined {
+  if (!Array.isArray(raw)) return undefined
+  const list = raw
+    .filter((g) => g && typeof g === 'object' && String((g as GamePlay).name || '').trim())
+    .map((g) => {
+      const v = g as GamePlay
+      return {
+        name: String(v.name).trim(),
+        startedAt: v.startedAt != null ? Number(v.startedAt) || null : null,
+        endedAt: v.endedAt != null ? Number(v.endedAt) || null : null,
+      }
+    })
+  return list.length ? list : undefined
+}
+
+function normalizePayments(raw: unknown): PaymentRecord[] | undefined {
+  if (!Array.isArray(raw)) return undefined
+  return raw
+    .filter((p) => p && typeof p === 'object' && Number((p as PaymentRecord).amount) > 0)
+    .map((p, i) => {
+      const v = p as PaymentRecord
+      return {
+        id: String(v.id || `p${i}`),
+        date: String(v.date || ''),
+        at: Number(v.at) || 0,
+        amount: Math.round(Number(v.amount) * 100) / 100,
+        mode: v.mode === 'UPI' ? 'UPI' : 'Cash',
+        by: v.by ? String(v.by) : undefined,
+        carried: v.carried ? true : undefined,
+      }
+    })
+}
+
 /** Map Game Maniac mobile docs + web docs into one Session shape. */
 export function normalizeRemoteSession(id: string, raw: Record<string, unknown>): Session {
   const drinkLines = Array.isArray(raw.drinkLines) ? (raw.drinkLines as SaleLine[]) : []
@@ -64,6 +97,8 @@ export function normalizeRemoteSession(id: string, raw: Record<string, unknown>)
     upiPaid: raw.upiPaid != null ? Number(raw.upiPaid) || 0 : undefined,
     alreadyPaid: raw.alreadyPaid != null ? Number(raw.alreadyPaid) || 0 : undefined,
     game: String(raw.game || ''),
+    games: normalizeGames(raw.games),
+    payments: normalizePayments(raw.payments),
     friends: String(raw.friends || ''),
     groupId: raw.groupId ? String(raw.groupId) : null,
     released: Boolean(raw.released),

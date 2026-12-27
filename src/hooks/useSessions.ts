@@ -7,15 +7,12 @@ import {
   subscribeSessions,
 } from '../lib/storage'
 import { uid } from '../lib/defaults'
+import { todayKey } from '../lib/businessDay'
+import { switchGame as switchGameOn } from '../lib/games'
+import { applyPayment, billForSessions } from '../lib/payments'
+import { useAuthUser } from '../lib/role'
 import { addMinutesToTime, nowTimeValue } from '../lib/time'
-import type {
-  PaymentMode,
-  SaleLine,
-  Session,
-  SessionInput,
-  SessionStatus,
-  StationLine,
-} from '../types'
+import type { SaleLine, Session, SessionInput, StationLine } from '../types'
 import { buildGroups, normalizeSessionType, saleLinesTotal, sessionTotal } from '../types'
 
 function normalizeSession(session: Session): Session {
@@ -45,6 +42,7 @@ function normalizeSession(session: Session): Session {
 }
 
 export function useSessions(date: string, refreshToken = 0) {
+  const authUser = useAuthUser()
   const [sessions, setSessions] = useState<Session[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -98,6 +96,9 @@ export function useSessions(date: string, refreshToken = 0) {
     const foodLines: SaleLine[] = input.foodLines || []
     const session: Session = {
       ...input,
+      // Editing an entry never drops its payment history or game timeline
+      payments: input.payments ?? existing?.payments,
+      games: input.games !== undefined ? input.games : existing?.games,
       friends: input.friends || '',
       groupId: input.groupId || null,
       released: input.released ?? existing?.released ?? false,
@@ -132,6 +133,9 @@ export function useSessions(date: string, refreshToken = 0) {
       }
     }
 
+    const groupPayments = payload.existingIds
+      .map((id) => sessions.find((s) => s.id === id))
+      .find((s) => s?.payments)?.payments
     const nextDrinkLines = payload.shared.drinkLines || []
     await applyDrinkStockChanges(previousPrimary?.drinkLines, nextDrinkLines)
 
@@ -147,6 +151,8 @@ export function useSessions(date: string, refreshToken = 0) {
         endTime: station.endTime,
         price: station.price || 0,
         game: station.game || '',
+        games: undefined,
+        payments: isPrimary ? groupPayments : undefined,
         // Keep extras on first station only so group total doesn't multiply
         drinks: isPrimary ? payload.shared.drinks || 0 : 0,
         chips: isPrimary ? payload.shared.chips || 0 : 0,
@@ -278,87 +284,42 @@ export function useSessions(date: string, refreshToken = 0) {
     })
   }
 
+  /** Record a (part) payment on a solo entry. Remaining stays Pending/Credit. */
   async function markPaid(
     id: string,
-    payload: {
-      status: SessionStatus
-      alreadyPaid: number
-      cashPaid: number
-      upiPaid: number
-      pending: number
-      credit: number
-    },
+    payload: { cash: number; upi: number; leaveAs: 'Pending' | 'Credit' },
   ) {
     const existing = sessions.find((s) => s.id === id)
     if (!existing) return
-    const alreadyPaid = Math.max(0, Number(payload.alreadyPaid) || 0)
-    const cashPaid = Math.max(0, Number(payload.cashPaid) || 0)
-    const upiPaid = Math.max(0, Number(payload.upiPaid) || 0)
-    const status = payload.status || 'Paid'
-    const paymentMode: PaymentMode =
-      cashPaid > 0 && upiPaid > 0
-        ? 'Split'
-        : upiPaid > 0
-          ? 'UPI'
-          : cashPaid > 0 || alreadyPaid > 0
-            ? 'Cash'
-            : existing.paymentMode || 'Cash'
-    const paid: Session = {
-      ...existing,
-      status,
-      paymentMode,
-      alreadyPaid,
-      cashPaid: status === 'Paid' ? cashPaid : existing.cashPaid,
-      upiPaid: status === 'Paid' ? upiPaid : existing.upiPaid,
-      pending: status === 'Pending' ? Math.max(0, Number(payload.pending) || 0) : 0,
-      credit: status === 'Credit' ? Math.max(0, Number(payload.credit) || 0) : 0,
-      updatedAt: Date.now(),
-    }
-    await saveSession(paid)
-    return paid
+    const updated = applyPayment(billForSessions([existing]), {
+      ...payload,
+      date: todayKey(),
+      by: authUser?.displayName || '',
+    })
+    for (const s of updated) await saveSession(s)
+    return updated[0]
   }
 
+  /** Record a (part) payment on a whole group (stored on its first system). */
   async function markGroupPaid(
     groupId: string,
-    payload: {
-      status: SessionStatus
-      alreadyPaid: number
-      cashPaid: number
-      upiPaid: number
-      pending: number
-      credit: number
-    },
+    payload: { cash: number; upi: number; leaveAs: 'Pending' | 'Credit' },
   ) {
-    const members = sessions
-      .filter((s) => s.groupId === groupId)
-      .sort((a, b) => a.createdAt - b.createdAt)
-    const alreadyPaid = Math.max(0, Number(payload.alreadyPaid) || 0)
-    const cashPaid = Math.max(0, Number(payload.cashPaid) || 0)
-    const upiPaid = Math.max(0, Number(payload.upiPaid) || 0)
-    const status = payload.status || 'Paid'
-    const paymentMode: PaymentMode =
-      cashPaid > 0 && upiPaid > 0
-        ? 'Split'
-        : upiPaid > 0
-          ? 'UPI'
-          : cashPaid > 0 || alreadyPaid > 0
-            ? 'Cash'
-            : 'Cash'
-    for (let i = 0; i < members.length; i += 1) {
-      const member = members[i]
-      const isPrimary = i === 0
-      await saveSession({
-        ...member,
-        status,
-        paymentMode,
-        alreadyPaid: isPrimary ? alreadyPaid : 0,
-        cashPaid: isPrimary && status === 'Paid' ? cashPaid : status === 'Paid' ? 0 : member.cashPaid,
-        upiPaid: isPrimary && status === 'Paid' ? upiPaid : status === 'Paid' ? 0 : member.upiPaid,
-        pending: isPrimary && status === 'Pending' ? Math.max(0, Number(payload.pending) || 0) : 0,
-        credit: isPrimary && status === 'Credit' ? Math.max(0, Number(payload.credit) || 0) : 0,
-        updatedAt: Date.now(),
-      })
-    }
+    const members = sessions.filter((s) => s.groupId === groupId)
+    if (!members.length) return
+    const updated = applyPayment(billForSessions(members), {
+      ...payload,
+      date: todayKey(),
+      by: authUser?.displayName || '',
+    })
+    for (const s of updated) await saveSession(s)
+  }
+
+  /** Running entry: customer switched game now. */
+  async function switchGame(id: string, name: string) {
+    const existing = sessions.find((s) => s.id === id)
+    if (!existing || !name.trim()) return
+    await saveSession({ ...existing, ...switchGameOn(existing, name.trim()), updatedAt: Date.now() })
   }
 
   return {
@@ -376,5 +337,6 @@ export function useSessions(date: string, refreshToken = 0) {
     resumeSession,
     markPaid,
     markGroupPaid,
+    switchGame,
   }
 }

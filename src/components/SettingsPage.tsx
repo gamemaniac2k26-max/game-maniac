@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   ArrowLeft,
   BarChart3,
@@ -13,9 +13,11 @@ import {
   Vault,
   Wallet,
 } from 'lucide-react'
-import { exportAllLocal, getStorageMode, importAllLocal } from '../lib/storage'
+import { gameNames } from '../lib/games'
+import { exportAllLocal, getStorageMode, importAllLocal, loadSessionsInRange } from '../lib/storage'
+import { shiftBusinessDay, todayKey } from '../lib/businessDay'
 import type { AppSettings } from '../types'
-import { AnalyticsReports } from './AnalyticsReports'
+import { ReportsHub } from './reports/ReportsHub'
 import { CustomersManager } from './CustomersManager'
 import { EmployeesManager } from './EmployeesManager'
 import { ExpenseManager } from './ExpenseManager'
@@ -38,6 +40,45 @@ export function SettingsPage({
   const [section, setSection] = useState<Section>('reports')
   const [draft, setDraft] = useState(settings)
   const [consoleInput, setConsoleInput] = useState('')
+  const [gameInput, setGameInput] = useState('')
+  const [pastGames, setPastGames] = useState<string[]>([])
+
+  // Suggest games already typed on past entries (last 90 days)
+  useEffect(() => {
+    if (section !== 'setup') return
+    let cancelled = false
+    void loadSessionsInRange(shiftBusinessDay(todayKey(), -90), todayKey())
+      .then((list) => {
+        if (cancelled) return
+        const counts = new Map<string, { name: string; n: number }>()
+        for (const s of list) {
+          for (const name of gameNames(s)) {
+            const key = name.toLowerCase()
+            const row = counts.get(key) || { name, n: 0 }
+            row.n += 1
+            counts.set(key, row)
+          }
+        }
+        setPastGames(Array.from(counts.values()).sort((a, b) => b.n - a.n).map((r) => r.name))
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [section])
+
+  const games = draft.games || []
+  function addGame(raw: string) {
+    const value = raw.trim()
+    if (!value) return
+    if (!games.some((g) => g.toLowerCase() === value.toLowerCase())) {
+      setDraft((prev) => ({ ...prev, games: [...(prev.games || []), value] }))
+    }
+    setGameInput('')
+  }
+  function removeGame(name: string) {
+    setDraft((prev) => ({ ...prev, games: (prev.games || []).filter((g) => g !== name) }))
+  }
   const [message, setMessage] = useState<string | null>(null)
   const mode = getStorageMode()
 
@@ -46,6 +87,7 @@ export function SettingsPage({
       ...draft,
       shopName: draft.shopName.trim() || 'Gaming Zone',
       consoles: draft.consoles.filter(Boolean),
+      games: (draft.games || []).map((g) => g.trim()).filter(Boolean),
     })
     setMessage('Saved')
     setTimeout(() => setMessage(null), 1500)
@@ -183,7 +225,7 @@ export function SettingsPage({
       </div>
 
       {section === 'reports' ? (
-        <AnalyticsReports initialDate={date} />
+        <ReportsHub initialDate={date} settings={settings} />
       ) : section === 'fund' ? (
         <FundSection />
       ) : section === 'expense' ? (
@@ -297,6 +339,68 @@ export function SettingsPage({
                 <Plus size={16} />
               </button>
             </div>
+          </section>
+
+          <section className="surface space-y-3 p-4">
+            <div>
+              <h2 className="font-semibold">Games</h2>
+              <p className="text-sm text-[var(--muted)]">
+                Shown on every entry so staff can tap the games played. Used for the Games report.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {games.length === 0 && <span className="text-sm text-[var(--muted)]">No games yet.</span>}
+              {games.map((g) => (
+                <button
+                  key={g}
+                  type="button"
+                  className="chip bg-[var(--bg-soft)] text-[var(--ink)]"
+                  onClick={() => removeGame(g)}
+                  title="Remove"
+                >
+                  {g} <Trash2 size={12} />
+                </button>
+              ))}
+            </div>
+            <div className="flex gap-2">
+              <input
+                className="field"
+                value={gameInput}
+                onChange={(e) => setGameInput(e.target.value)}
+                placeholder="Add game e.g. FC 25"
+                aria-label="Add game"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    addGame(gameInput)
+                  }
+                }}
+              />
+              <button type="button" className="btn btn-ghost" onClick={() => addGame(gameInput)} aria-label="Add game to list">
+                <Plus size={16} />
+              </button>
+            </div>
+            {pastGames.filter((g) => !games.some((x) => x.toLowerCase() === g.toLowerCase())).length > 0 && (
+              <div>
+                <p className="mb-1.5 text-xs text-[var(--muted)]">Used on past entries · tap to add</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {pastGames
+                    .filter((g) => !games.some((x) => x.toLowerCase() === g.toLowerCase()))
+                    .slice(0, 30)
+                    .map((g) => (
+                      <button
+                        key={g}
+                        type="button"
+                        className="chip border border-dashed border-[var(--line)] bg-white text-[var(--ink)]"
+                        onClick={() => addGame(g)}
+                      >
+                        <Plus size={11} /> {g}
+                      </button>
+                    ))}
+                </div>
+              </div>
+            )}
+            <p className="text-xs text-[var(--muted)]">Remember to tap “Save settings” below.</p>
           </section>
 
           <section className="surface space-y-3 p-4">

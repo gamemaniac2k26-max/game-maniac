@@ -47,6 +47,7 @@ import {
 } from './lib/businessDay'
 import { soloToGroupDraft } from './lib/defaults'
 import { exportDayExcel } from './lib/exportDayExcel'
+import { billForSessions } from './lib/payments'
 import {
   AUTH_EXPIRED_EVENT,
   type AuthUser,
@@ -64,7 +65,6 @@ import {
   sortKeyForSession,
 } from './lib/time'
 import type { Booking, GroupBundle, Session } from './types'
-import { sessionTotal } from './types'
 
 type Tab = 'entries' | 'groups' | 'systems' | 'ending' | 'bookings'
 type CreateMode = 'solo' | 'group' | null
@@ -114,6 +114,7 @@ function Dashboard({ user, onLogout }: { user: AuthUser; onLogout: () => void })
     resumeSession,
     markPaid,
     markGroupPaid,
+    switchGame,
   } = useSessions(date, refreshToken)
   const { bookings, loading: bookingsLoading, upsert: upsertBooking, remove: removeBooking } =
     useBookings(date, refreshToken)
@@ -557,6 +558,8 @@ function Dashboard({ user, onLogout }: { user: AuthUser; onLogout: () => void })
                       onPause={() => void pauseSession(session.id)}
                       onResume={() => void resumeSession(session.id)}
                       onCollectPayment={() => setCollectTarget({ kind: 'solo', session })}
+                      gameOptions={settings.games}
+                      onSwitchGame={(name) => void switchGame(session.id, name)}
                       onConvertToGroup={() => {
                         setConvertingSolo(true)
                         setEditingGroup(soloToGroupDraft(session))
@@ -725,11 +728,9 @@ function Dashboard({ user, onLogout }: { user: AuthUser; onLogout: () => void })
                 ? collectTarget.session.name
                 : collectTarget.group.name
             }
-            billTotal={
-              collectTarget.kind === 'solo'
-                ? sessionTotal(collectTarget.session)
-                : collectTarget.group.total
-            }
+            bill={billForSessions(
+              collectTarget.kind === 'solo' ? [collectTarget.session] : collectTarget.group.sessions,
+            )}
             onClose={() => setCollectTarget(null)}
             onConfirm={async (payload) => {
               if (collectTarget.kind === 'solo') {

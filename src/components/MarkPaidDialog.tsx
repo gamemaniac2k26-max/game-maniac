@@ -1,47 +1,45 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { format, parseISO } from 'date-fns'
 import { IndianRupee, X } from 'lucide-react'
-import type { SessionStatus } from '../types'
+import type { Bill } from '../lib/payments'
 
 function num(value: string) {
   const n = Number(value)
-  return Number.isFinite(n) ? n : 0
+  return Number.isFinite(n) ? Math.max(0, n) : 0
 }
 
-type SettleMode = 'Paid' | 'Pending' | 'Credit'
+function dayLabel(date: string) {
+  try {
+    return format(parseISO(date), 'd MMM')
+  } catch {
+    return date
+  }
+}
 
+/**
+ * Collect money for a bill. Supports part payments: whatever is not paid now
+ * stays as Pending (pay later) or Credit, and every payment is kept with its date.
+ */
 export function MarkPaidDialog({
   name,
-  billTotal,
+  bill,
   onClose,
   onConfirm,
 }: {
   name: string
-  billTotal: number
+  bill: Bill
   onClose: () => void
-  onConfirm: (payload: {
-    status: SessionStatus
-    alreadyPaid: number
-    cashPaid: number
-    upiPaid: number
-    pending: number
-    credit: number
-  }) => Promise<void>
+  onConfirm: (payload: { cash: number; upi: number; leaveAs: 'Pending' | 'Credit' }) => Promise<void>
 }) {
-  const [mode, setMode] = useState<SettleMode>('Paid')
-  const [alreadyPaid, setAlreadyPaid] = useState(0)
-  const [pendingAmount, setPendingAmount] = useState(0)
-  const [creditAmount, setCreditAmount] = useState(0)
-  const [cashPaid, setCashPaid] = useState(billTotal)
-  const [upiPaid, setUpiPaid] = useState(0)
+  const due = bill.status === 'Paid' ? 0 : Math.max(0, Math.round((bill.total - bill.paid) * 100) / 100)
+  const [cash, setCash] = useState(due)
+  const [upi, setUpi] = useState(0)
+  const [leaveAs, setLeaveAs] = useState<'Pending' | 'Credit'>(bill.status === 'Credit' ? 'Credit' : 'Pending')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const remaining = useMemo(
-    () => Math.max(0, Math.round((billTotal - alreadyPaid) * 100) / 100),
-    [billTotal, alreadyPaid],
-  )
-  const collectTotal = cashPaid + upiPaid
-  const grandTotal = alreadyPaid + collectTotal
+  const payingNow = Math.round((cash + upi) * 100) / 100
+  const leftAfter = useMemo(() => Math.max(0, Math.round((due - payingNow) * 100) / 100), [due, payingNow])
 
   useEffect(() => {
     document.body.style.overflow = 'hidden'
@@ -50,87 +48,16 @@ export function MarkPaidDialog({
     }
   }, [])
 
-  function applyAlreadyPaid(paid: number) {
-    const next = Math.min(billTotal, Math.max(0, paid))
-    setAlreadyPaid(next)
-    const left = Math.max(0, Math.round((billTotal - next) * 100) / 100)
-    if (mode === 'Paid') {
-      setCashPaid(left)
-      setUpiPaid(0)
-      setPendingAmount(0)
-      setCreditAmount(0)
-    } else if (mode === 'Pending') {
-      setPendingAmount(left)
-      setCreditAmount(0)
-      setCashPaid(0)
-      setUpiPaid(0)
-    } else {
-      setCreditAmount(left)
-      setPendingAmount(0)
-      setCashPaid(0)
-      setUpiPaid(0)
-    }
-  }
-
-  function switchMode(next: SettleMode) {
-    setMode(next)
-    setError(null)
-    const left = Math.max(0, Math.round((billTotal - alreadyPaid) * 100) / 100)
-    if (next === 'Paid') {
-      setCashPaid(left)
-      setUpiPaid(0)
-      setPendingAmount(0)
-      setCreditAmount(0)
-    } else if (next === 'Pending') {
-      setPendingAmount(left)
-      setCreditAmount(0)
-      setCashPaid(0)
-      setUpiPaid(0)
-    } else {
-      setCreditAmount(left)
-      setPendingAmount(0)
-      setCashPaid(0)
-      setUpiPaid(0)
-    }
-  }
-
   async function submit(e: FormEvent) {
     e.preventDefault()
-    if (alreadyPaid < 0 || alreadyPaid > billTotal + 0.01) {
-      setError(`Already paid must be between ₹0 and ₹${billTotal}`)
+    if (payingNow > due + 0.01) {
+      setError(`Cash + UPI is more than the ₹${due} due`)
       return
     }
-
-    if (mode === 'Paid') {
-      if (remaining > 0 && collectTotal <= 0) {
-        setError('Enter cash and/or UPI for the remaining amount')
-        return
-      }
-      if (Math.abs(collectTotal - remaining) > 0.01) {
-        setError(
-          remaining === 0
-            ? 'Remaining is ₹0 — leave Cash and UPI at 0'
-            : `Cash + UPI must equal remaining ₹${remaining} (now ₹${collectTotal})`,
-        )
-        return
-      }
-      if (Math.abs(grandTotal - billTotal) > 0.01) {
-        setError(`Already paid + Cash + UPI must equal bill ₹${billTotal}`)
-        return
-      }
-    }
-
     setSaving(true)
     setError(null)
     try {
-      await onConfirm({
-        status: mode,
-        alreadyPaid,
-        cashPaid: mode === 'Paid' ? cashPaid : 0,
-        upiPaid: mode === 'Paid' ? upiPaid : 0,
-        pending: mode === 'Pending' ? pendingAmount || remaining : 0,
-        credit: mode === 'Credit' ? creditAmount || remaining : 0,
-      })
+      await onConfirm({ cash, upi, leaveAs })
       onClose()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save payment')
@@ -143,12 +70,14 @@ export function MarkPaidDialog({
     <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4">
       <form
         onSubmit={submit}
-        className="w-full max-w-md overflow-hidden rounded-t-2xl bg-white pb-[env(safe-area-inset-bottom)] sm:rounded-2xl sm:pb-0"
+        className="max-h-[92svh] w-full max-w-md overflow-y-auto rounded-t-2xl bg-white pb-[env(safe-area-inset-bottom)] sm:rounded-2xl sm:pb-0"
       >
         <div className="flex items-center justify-between border-b border-[var(--line)] px-4 py-3">
           <div>
             <h2 className="text-lg font-semibold">Collect payment</h2>
-            <p className="text-sm text-[var(--muted)]">{name}</p>
+            <p className="text-sm text-[var(--muted)]">
+              {name} · bill of {dayLabel(bill.date)}
+            </p>
           </div>
           <button type="button" className="btn btn-ghost p-2" onClick={onClose} aria-label="Close">
             <X size={18} />
@@ -156,163 +85,115 @@ export function MarkPaidDialog({
         </div>
 
         <div className="space-y-3 px-4 py-4">
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
-            <div className="text-xs font-semibold uppercase tracking-wide text-emerald-800/80">
-              Bill total
+          <div className="grid grid-cols-3 gap-2">
+            <div className="rounded-xl border border-[var(--line)] bg-[var(--bg)] px-3 py-2">
+              <div className="text-xs text-[var(--muted)]">Bill</div>
+              <div className="money text-xl font-bold">₹{bill.total}</div>
             </div>
-            <div className="money text-3xl font-bold text-emerald-950">₹{billTotal}</div>
-          </div>
-
-          <div className="grid grid-cols-3 gap-1 rounded-xl bg-[var(--bg-soft)] p-1">
-            {(['Paid', 'Pending', 'Credit'] as SettleMode[]).map((option) => (
-              <button
-                key={option}
-                type="button"
-                className={`rounded-lg px-2 py-2 text-sm font-semibold ${
-                  mode === option ? 'bg-white shadow-sm' : 'text-[var(--muted)]'
-                }`}
-                onClick={() => switchMode(option)}
-              >
-                {option}
-              </button>
-            ))}
-          </div>
-
-          <div>
-            <label className="field-label" htmlFor="already-paid">
-              Already paid (₹)
-            </label>
-            <input
-              id="already-paid"
-              type="number"
-              min={0}
-              max={billTotal}
-              className="field text-lg font-semibold"
-              value={alreadyPaid || ''}
-              onChange={(e) => applyAlreadyPaid(num(e.target.value))}
-              autoFocus
-            />
-            <p className="mt-1 text-xs text-[var(--muted)]">
-              Remaining ₹{remaining}
-              {mode === 'Pending'
-                ? ' → saved as Pending'
-                : mode === 'Credit'
-                  ? ' → saved as Credit'
-                  : ' → collect as Cash / UPI'}
-            </p>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="field-label" htmlFor="pending-amount">
-                Pending (₹)
-              </label>
-              <input
-                id="pending-amount"
-                type="number"
-                min={0}
-                className="field text-lg font-semibold"
-                value={pendingAmount || ''}
-                onChange={(e) => {
-                  const amount = num(e.target.value)
-                  setPendingAmount(amount)
-                  setCreditAmount(0)
-                  setMode('Pending')
-                  setCashPaid(0)
-                  setUpiPaid(0)
-                }}
-                placeholder="0"
-              />
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2">
+              <div className="text-xs text-emerald-800/80">Paid</div>
+              <div className="money text-xl font-bold text-emerald-900">₹{bill.paid}</div>
             </div>
-            <div>
-              <label className="field-label" htmlFor="credit-amount">
-                Credit (₹)
-              </label>
-              <input
-                id="credit-amount"
-                type="number"
-                min={0}
-                className="field text-lg font-semibold"
-                value={creditAmount || ''}
-                onChange={(e) => {
-                  const amount = num(e.target.value)
-                  setCreditAmount(amount)
-                  setPendingAmount(0)
-                  setMode('Credit')
-                  setCashPaid(0)
-                  setUpiPaid(0)
-                }}
-                placeholder="0"
-              />
+            <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2">
+              <div className="text-xs text-amber-800/80">Due</div>
+              <div className="money text-xl font-bold text-amber-900">₹{due}</div>
             </div>
           </div>
 
-          {mode === 'Paid' && (
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="field-label" htmlFor="cash-paid">
-                  Cash (₹)
-                </label>
-                <input
-                  id="cash-paid"
-                  type="number"
-                  min={0}
-                  className="field text-lg font-semibold"
-                  value={cashPaid || ''}
-                  onChange={(e) => {
-                    const cash = num(e.target.value)
-                    setCashPaid(cash)
-                    setUpiPaid(Math.max(0, remaining - cash))
-                    setPendingAmount(0)
-                    setCreditAmount(0)
-                  }}
-                />
+          {bill.payments.length > 0 && (
+            <div className="rounded-xl border border-[var(--line)] px-3 py-2">
+              <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">
+                Payments so far
               </div>
-              <div>
-                <label className="field-label" htmlFor="upi-paid">
-                  UPI (₹)
-                </label>
-                <input
-                  id="upi-paid"
-                  type="number"
-                  min={0}
-                  className="field text-lg font-semibold"
-                  value={upiPaid || ''}
-                  onChange={(e) => {
-                    const upi = num(e.target.value)
-                    setUpiPaid(upi)
-                    setCashPaid(Math.max(0, remaining - upi))
-                    setPendingAmount(0)
-                    setCreditAmount(0)
-                  }}
-                />
-              </div>
+              <ul className="space-y-1 text-sm">
+                {bill.payments.map((p) => (
+                  <li key={p.id} className="flex items-center justify-between gap-2">
+                    <span>
+                      {dayLabel(p.date)} · {p.mode}
+                      {p.by ? <span className="text-[var(--muted)]"> · {p.by}</span> : null}
+                    </span>
+                    <span className="money font-semibold">₹{p.amount}</span>
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
 
-          {mode === 'Paid' && (
-            <div className="space-y-1.5 rounded-xl bg-[var(--bg)] px-3 py-2 text-sm">
-              <div className="flex items-center justify-between">
-                <span className="text-[var(--muted)]">Cash + UPI</span>
-                <span
-                  className={`money font-bold ${
-                    Math.abs(collectTotal - remaining) < 0.01 ? 'text-emerald-700' : 'text-red-700'
-                  }`}
-                >
-                  ₹{collectTotal}
-                </span>
+          {due > 0 ? (
+            <>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="field-label" htmlFor="cash-paid">
+                    Cash now (₹)
+                  </label>
+                  <input
+                    id="cash-paid"
+                    type="number"
+                    min={0}
+                    className="field text-lg font-semibold"
+                    value={cash || ''}
+                    onChange={(e) => {
+                      setCash(num(e.target.value))
+                      setError(null)
+                    }}
+                    placeholder="0"
+                    autoFocus
+                  />
+                </div>
+                <div>
+                  <label className="field-label" htmlFor="upi-paid">
+                    UPI now (₹)
+                  </label>
+                  <input
+                    id="upi-paid"
+                    type="number"
+                    min={0}
+                    className="field text-lg font-semibold"
+                    value={upi || ''}
+                    onChange={(e) => {
+                      setUpi(num(e.target.value))
+                      setError(null)
+                    }}
+                    placeholder="0"
+                  />
+                </div>
               </div>
-              <div className="flex items-center justify-between">
-                <span className="text-[var(--muted)]">Already + Cash + UPI</span>
-                <span
-                  className={`money font-bold ${
-                    Math.abs(grandTotal - billTotal) < 0.01 ? 'text-emerald-700' : 'text-red-700'
-                  }`}
-                >
-                  ₹{grandTotal}
-                </span>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className="btn btn-ghost px-3 py-1.5 text-sm" onClick={() => { setCash(due); setUpi(0) }}>
+                  All cash
+                </button>
+                <button type="button" className="btn btn-ghost px-3 py-1.5 text-sm" onClick={() => { setCash(0); setUpi(due) }}>
+                  All UPI
+                </button>
+                <button type="button" className="btn btn-ghost px-3 py-1.5 text-sm" onClick={() => { setCash(0); setUpi(0) }}>
+                  Pay later
+                </button>
               </div>
-            </div>
+
+              {leftAfter > 0 && (
+                <div className="rounded-xl bg-[var(--bg)] px-3 py-2 text-sm">
+                  <div className="mb-2">
+                    <b className="money">₹{leftAfter}</b> stays unpaid as:
+                  </div>
+                  <div className="grid grid-cols-2 gap-1 rounded-xl bg-[var(--bg-soft)] p-1">
+                    {(['Pending', 'Credit'] as const).map((option) => (
+                      <button
+                        key={option}
+                        type="button"
+                        className={`rounded-lg px-2 py-2 text-sm font-semibold ${
+                          leaveAs === option ? 'bg-white shadow-sm' : 'text-[var(--muted)]'
+                        }`}
+                        onClick={() => setLeaveAs(option)}
+                      >
+                        {option}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </>
+          ) : (
+            <p className="rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-900">Fully paid. Nothing is due.</p>
           )}
 
           {error && <p className="text-sm text-[var(--danger)]">{error}</p>}
@@ -320,22 +201,24 @@ export function MarkPaidDialog({
 
         <div className="flex gap-2 border-t border-[var(--line)] p-4">
           <button type="button" className="btn btn-ghost flex-1" onClick={onClose}>
-            Cancel
+            {due > 0 ? 'Cancel' : 'Close'}
           </button>
-          <button
-            type="submit"
-            className="btn flex-1 border border-emerald-500 bg-emerald-600 text-white hover:bg-emerald-700"
-            disabled={saving}
-          >
-            <IndianRupee size={14} />
-            {saving
-              ? 'Saving…'
-              : mode === 'Paid'
-                ? 'Mark paid'
-                : mode === 'Pending'
-                  ? 'Save pending'
-                  : 'Save credit'}
-          </button>
+          {due > 0 && (
+            <button
+              type="submit"
+              className="btn flex-1 border border-emerald-500 bg-emerald-600 text-white hover:bg-emerald-700"
+              disabled={saving}
+            >
+              <IndianRupee size={14} />
+              {saving
+                ? 'Saving…'
+                : leftAfter <= 0
+                  ? 'Mark paid'
+                  : payingNow > 0
+                    ? `Save · ₹${leftAfter} ${leaveAs.toLowerCase()}`
+                    : `Save as ${leaveAs.toLowerCase()}`}
+            </button>
+          )}
         </div>
       </form>
     </div>

@@ -19,6 +19,8 @@ import { ConflictDialog } from './ConflictDialog'
 import { CustomerNameInput } from './CustomerNameInput'
 import { SaleLinesPicker } from './SaleLinesPicker'
 import { Time12Input } from './Time12Input'
+import { GamePicker } from './GamePicker'
+import { splitGameNames, withPickedGames } from '../lib/games'
 
 const DURATION_PRESETS = [
   { label: '30m', minutes: 30 },
@@ -165,6 +167,7 @@ export function SessionForm({
       await onSave(
         {
           ...form,
+          ...withPickedGames(initial, splitGameNames(form.game)),
           name: form.name.trim(),
           date,
           drinks: drinksTotal,
@@ -431,16 +434,15 @@ export function SessionForm({
                       placeholder="0"
                     />
                   </div>
-                  <div>
+                  <div className="col-span-2">
                     <label className="field-label" htmlFor="game">
-                      Game
+                      Games (pick one or more)
                     </label>
-                    <input
+                    <GamePicker
                       id="game"
-                      className="field"
                       value={form.game}
-                      onChange={(e) => set('game', e.target.value)}
-                      placeholder="Optional"
+                      options={settings.games}
+                      onChange={(next) => set('game', next)}
                     />
                   </div>
                 </div>

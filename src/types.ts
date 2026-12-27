@@ -43,6 +43,29 @@ export interface SaleLine {
   buyPrice: number
 }
 
+/** One payment received for an entry (part or full). Kept as a history. */
+export type PaymentMethod = 'Cash' | 'UPI'
+export interface PaymentRecord {
+  id: string
+  /** Café day the money was received (yyyy-MM-dd) — may be later than the visit. */
+  date: string
+  /** Epoch ms when it was recorded. */
+  at: number
+  amount: number
+  mode: PaymentMethod
+  /** Who took the payment (Admin or employee name). */
+  by?: string
+  /** True for amounts carried over from before payment history existed. */
+  carried?: boolean
+}
+
+/** A game played during an entry. startedAt/endedAt are set when switching games live. */
+export interface GamePlay {
+  name: string
+  startedAt?: number | null
+  endedAt?: number | null
+}
+
 export interface Session {
   id: string
   date: string // yyyy-MM-dd
@@ -68,6 +91,10 @@ export interface Session {
   /** Amount already received before final Cash/UPI collect (optional). */
   alreadyPaid?: number
   game: string
+  /** Games played (one or more). `game` keeps the names joined for older screens/exports. */
+  games?: GamePlay[]
+  /** Payment history. When absent, payments are derived from status/cash/UPI fields. */
+  payments?: PaymentRecord[]
   friends: string
   groupId: string | null
   /** Set when staff taps End — frees the system even if clock already hit endTime. */
@@ -86,6 +113,8 @@ export interface AppSettings {
   consoles: string[]
   types: SessionType[]
   paymentModes: PaymentMode[]
+  /** Games available to pick on entries (managed in Settings → Setup). */
+  games?: string[]
 }
 
 export type SessionInput = Omit<Session, 'id' | 'createdAt' | 'updatedAt'>

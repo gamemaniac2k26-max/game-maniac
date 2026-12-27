@@ -359,6 +359,21 @@ export async function loadSessionsInRange(startDate: string, endDate: string): P
   )
 }
 
+/** Load every entry (admin reports). */
+export async function loadAllSessions(): Promise<Session[]> {
+  if (!isFirebaseConfigured) {
+    return readLocalSessions().sort((a, b) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt)
+  }
+  const db = await getDb()
+  if (!db) return []
+  const { collection, getDocs } = await import('./apiDb')
+  const snap = await getDocs(collection(db, 'sessions'))
+  return snap.docs
+    .map((d) => normalizeRemoteSession(d.id, d.data() as Record<string, unknown>))
+    .filter((s) => s.date)
+    .sort((a, b) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt)
+}
+
 /** One-shot: seed customers collection from known session names. */
 export async function seedCustomersFromSessions(sessions: Session[]): Promise<number> {
   let count = 0
