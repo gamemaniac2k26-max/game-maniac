@@ -7,6 +7,8 @@ import type { Session } from '../types'
 type Kind = 'food' | 'drink' | 'both'
 
 interface Row {
+  /** Rows of the same entry (solo, or a whole group) share this key */
+  entry: string
   customer: string
   time: string
   item: string
@@ -24,10 +26,12 @@ function buildRows(sessions: Session[], kind: Kind): Row[] {
   for (const s of ordered) {
     const time = s.startTime ? formatTime12(s.startTime) : ''
     const customer = (s.name || '').trim() || '—'
+    const entry = s.groupId || s.id
     const add = (lines: Session['foodLines'], loose: number, label: 'Food' | 'Drink') => {
       if (lines && lines.length) {
         for (const l of lines) {
           rows.push({
+            entry,
             customer,
             time,
             item: l.name,
@@ -38,7 +42,7 @@ function buildRows(sessions: Session[], kind: Kind): Row[] {
           })
         }
       } else if (loose > 0) {
-        rows.push({ customer, time, item: `${label} (amount only)`, kind: label, qty: '', price: '', amount: loose })
+        rows.push({ entry, customer, time, item: `${label} (amount only)`, kind: label, qty: '', price: '', amount: loose })
       }
     }
     if (kind !== 'drink') add(s.foodLines, s.food || 0, 'Food')
@@ -85,13 +89,31 @@ export function DayItemsDialog({
     setCopied(false)
   }, [kind, sessions])
 
+  /**
+   * Same layout as the shop's food sheet: Date | Name | Item | Price.
+   * Quantity goes in front of the item ("2 Classic Masala Maggie"), price is the line total,
+   * date and name only on an entry's first row, and one blank row after each entry.
+   */
   function tsv(): string {
-    const head = ['Customer', 'Time', ...(showKind ? ['Type'] : []), 'Item', 'Qty', 'Price (₹)', 'Amount (₹)']
-    const body = rows.map((r) =>
-      [r.customer, r.time, ...(showKind ? [r.kind] : []), r.item, r.qty, r.price, r.amount].join('\t'),
-    )
-    const total = ['Total', '', ...(showKind ? [''] : []), '', totalQty, '', totalAmount].join('\t')
-    return [head.join('\t'), ...body, total].join('\n')
+    const dateText = (() => {
+      try {
+        return format(parseISO(date), 'd-MMMM-yy')
+      } catch {
+        return date
+      }
+    })()
+    const out: string[] = []
+    let current: string | null = null
+    for (const r of rows) {
+      if (current !== null && r.entry !== current) out.push('')
+      const first = r.entry !== current
+      current = r.entry
+      const qty = typeof r.qty === 'number' ? r.qty : 0
+      const item = qty > 1 ? `${qty} ${r.item}` : r.item
+      out.push([first ? dateText : '', first ? r.customer : '', item, r.amount].join('\t'))
+    }
+    if (out.length) out.push('')
+    return out.join('\n')
   }
 
   async function copy() {
@@ -166,6 +188,10 @@ export function DayItemsDialog({
             {copied ? <Check size={15} /> : <ClipboardCopy size={15} />}
             {copied ? 'Copied — paste in Excel' : 'Copy for Excel'}
           </button>
+          <p className="w-full text-xs text-[var(--muted)]">
+            Copies as Date · Name · Item · Price (quantity in front of the item, total price), with a blank row after
+            each entry — same as your food sheet.
+          </p>
         </div>
 
         <div className="overflow-auto px-4 py-3">
