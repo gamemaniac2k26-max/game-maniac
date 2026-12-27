@@ -13,7 +13,7 @@ import {
   Vault,
   Wallet,
 } from 'lucide-react'
-import { gameNames } from '../lib/games'
+import { dedupeGames, gameKey, gameNames } from '../lib/games'
 import { exportAllLocal, getStorageMode, importAllLocal, loadSessionsInRange } from '../lib/storage'
 import { shiftBusinessDay, todayKey } from '../lib/businessDay'
 import type { AppSettings } from '../types'
@@ -68,13 +68,22 @@ export function SettingsPage({
   }, [section])
 
   const games = draft.games || []
+  const [gameNote, setGameNote] = useState<string | null>(null)
+  /** Add one game, or many at once (one per line or comma-separated). Duplicates are skipped. */
   function addGame(raw: string) {
-    const value = raw.trim()
-    if (!value) return
-    if (!games.some((g) => g.toLowerCase() === value.toLowerCase())) {
-      setDraft((prev) => ({ ...prev, games: [...(prev.games || []), value] }))
-    }
+    const typed = raw.split(/[\n,]+/).map((g) => g.trim()).filter(Boolean)
+    if (!typed.length) return
+    const before = draft.games || []
+    const next = dedupeGames([...before, ...typed])
+    const added = next.length - before.length
+    const skipped = typed.length - added
+    setDraft((prev) => ({ ...prev, games: next }))
     setGameInput('')
+    setGameNote(
+      added > 0
+        ? `Added ${added} game${added === 1 ? '' : 's'}${skipped > 0 ? ` · ${skipped} duplicate${skipped === 1 ? '' : 's'} skipped` : ''} · tap “Save settings”`
+        : 'Already in the list',
+    )
   }
   function removeGame(name: string) {
     setDraft((prev) => ({ ...prev, games: (prev.games || []).filter((g) => g !== name) }))
@@ -87,7 +96,7 @@ export function SettingsPage({
       ...draft,
       shopName: draft.shopName.trim() || 'Gaming Zone',
       consoles: draft.consoles.filter(Boolean),
-      games: (draft.games || []).map((g) => g.trim()).filter(Boolean),
+      games: dedupeGames(draft.games || []),
     })
     setMessage('Saved')
     setTimeout(() => setMessage(null), 1500)
@@ -343,9 +352,9 @@ export function SettingsPage({
 
           <section className="surface space-y-3 p-4">
             <div>
-              <h2 className="font-semibold">Games</h2>
+              <h2 className="font-semibold">Games{games.length ? ` (${games.length})` : ''}</h2>
               <p className="text-sm text-[var(--muted)]">
-                Shown on every entry so staff can tap the games played. Used for the Games report.
+                Shown on every entry so staff can tap the games played. Used for the Games report. Tap a game to remove it.
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -363,29 +372,34 @@ export function SettingsPage({
               ))}
             </div>
             <div className="flex gap-2">
-              <input
-                className="field"
+              <textarea
+                className="field min-h-[44px] resize-y py-2"
+                rows={1}
                 value={gameInput}
-                onChange={(e) => setGameInput(e.target.value)}
-                placeholder="Add game e.g. FC 25"
+                onChange={(e) => {
+                  setGameInput(e.target.value)
+                  setGameNote(null)
+                }}
+                placeholder="Add a game, or paste many (one per line)"
                 aria-label="Add game"
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
+                  if (e.key === 'Enter' && !e.shiftKey && !gameInput.includes('\n')) {
                     e.preventDefault()
                     addGame(gameInput)
                   }
                 }}
               />
-              <button type="button" className="btn btn-ghost" onClick={() => addGame(gameInput)} aria-label="Add game to list">
-                <Plus size={16} />
+              <button type="button" className="btn btn-ghost self-start" onClick={() => addGame(gameInput)} aria-label="Add game to list">
+                <Plus size={16} /> Add
               </button>
             </div>
-            {pastGames.filter((g) => !games.some((x) => x.toLowerCase() === g.toLowerCase())).length > 0 && (
+            {gameNote && <p className="text-sm text-emerald-700">{gameNote}</p>}
+            {pastGames.filter((g) => !games.some((x) => gameKey(x) === gameKey(g))).length > 0 && (
               <div>
                 <p className="mb-1.5 text-xs text-[var(--muted)]">Used on past entries · tap to add</p>
                 <div className="flex flex-wrap gap-1.5">
                   {pastGames
-                    .filter((g) => !games.some((x) => x.toLowerCase() === g.toLowerCase()))
+                    .filter((g) => !games.some((x) => gameKey(x) === gameKey(g)))
                     .slice(0, 30)
                     .map((g) => (
                       <button

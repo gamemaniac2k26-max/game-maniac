@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Plus } from 'lucide-react'
-import { splitGameNames } from '../lib/games'
+import { gameKey, splitGameNames } from '../lib/games'
 
 /**
  * Pick one or more games for an entry. Value is the comma-separated `game` text
@@ -19,13 +19,13 @@ export function GamePicker({
 }) {
   const selected = splitGameNames(value)
   const [other, setOther] = useState('')
-  const isOn = (name: string) => selected.some((s) => s.toLowerCase() === name.toLowerCase())
+  const isOn = (name: string) => selected.some((s) => gameKey(s) === gameKey(name))
   const all = [...(options || [])]
-  for (const s of selected) if (!all.some((o) => o.toLowerCase() === s.toLowerCase())) all.push(s)
+  for (const s of selected) if (!all.some((o) => gameKey(o) === gameKey(s))) all.push(s)
 
   function toggle(name: string) {
     const next = isOn(name)
-      ? selected.filter((s) => s.toLowerCase() !== name.toLowerCase())
+      ? selected.filter((s) => gameKey(s) !== gameKey(name))
       : [...selected, name]
     onChange(next.join(', '))
   }

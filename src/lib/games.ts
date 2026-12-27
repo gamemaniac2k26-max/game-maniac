@@ -6,6 +6,25 @@
 import type { GamePlay, Session } from '../types'
 import { getSessionBounds } from './time'
 
+/** Key used to spot the same game written differently ("Split-Fiction" = "split fiction"). */
+export function gameKey(name: string): string {
+  return String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '')
+}
+
+/** Tidy and de-duplicate game names, keeping the first spelling of each. */
+export function dedupeGames(names: string[]): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const raw of names) {
+    const name = String(raw || '').replace(/\s+/g, ' ').trim()
+    const key = gameKey(name)
+    if (!key || seen.has(key)) continue
+    seen.add(key)
+    out.push(name)
+  }
+  return out
+}
+
 /** Games of an entry; falls back to the older comma-separated `game` text. */
 export function gamesOf(s: Pick<Session, 'games' | 'game'>): GamePlay[] {
   if (s.games && s.games.length) return s.games
@@ -18,7 +37,7 @@ export function splitGameNames(text: string | undefined | null): string[] {
   for (const raw of String(text || '').split(/[,/|]+/)) {
     const name = raw.trim()
     if (!name) continue
-    const key = name.toLowerCase()
+    const key = gameKey(name)
     if (seen.has(key)) continue
     seen.add(key)
     out.push(name)
@@ -31,7 +50,7 @@ export function gameNames(s: Pick<Session, 'games' | 'game'>): string[] {
   return gamesOf(s)
     .map((g) => g.name)
     .filter((n) => {
-      const k = n.toLowerCase()
+      const k = gameKey(n)
       if (seen.has(k)) return false
       seen.add(k)
       return true
@@ -109,9 +128,9 @@ export function switchGame(s: Session, name: string, now: number = Date.now()): 
 export function withPickedGames(s: Pick<Session, 'games' | 'game'> | null | undefined, names: string[]): Pick<Session, 'games' | 'game'> {
   const wanted = names.map((n) => n.trim()).filter(Boolean)
   const existing = s ? gamesOf(s) : []
-  const keep = existing.filter((g) => wanted.some((n) => n.toLowerCase() === g.name.toLowerCase()))
+  const keep = existing.filter((g) => wanted.some((n) => gameKey(n) === gameKey(g.name)))
   for (const n of wanted) {
-    if (!keep.some((g) => g.name.toLowerCase() === n.toLowerCase())) keep.push({ name: n })
+    if (!keep.some((g) => gameKey(g.name) === gameKey(n))) keep.push({ name: n })
   }
   return { games: keep.length ? keep : undefined, game: wanted.join(', ') }
 }

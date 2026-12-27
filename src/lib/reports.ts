@@ -6,7 +6,7 @@ import { addDays, differenceInCalendarDays, endOfMonth, format, parseISO, startO
 import type { Expense, InventoryCategory, InventoryItem, SaleLine, Session } from '../types'
 import { dayProfitReport } from './analytics'
 import { customerNameKey } from './customers'
-import { gameNames, minutesByGame, playMinutes } from './games'
+import { gameKey, gameNames, minutesByGame, playMinutes } from './games'
 import { type Bill, buildBills, receivedOn } from './payments'
 
 const round = (n: number) => Math.round(n * 100) / 100
@@ -342,7 +342,7 @@ export function gamesReport(allSessions: Session[], gameList: string[], period: 
   const sessions = sessionsIn(allSessions, period)
   type Row = { name: string; minutes: number; revenue: number; players: Set<string>; sessions: number }
   const map = new Map<string, Row>()
-  const keyOf = (n: string) => n.trim().toLowerCase()
+  const keyOf = (n: string) => gameKey(n) || n.trim().toLowerCase()
   const ensure = (name: string) => {
     const k = keyOf(name)
     let row = map.get(k)
