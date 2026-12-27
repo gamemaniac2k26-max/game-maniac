@@ -70,6 +70,8 @@ export interface Session {
   id: string
   date: string // yyyy-MM-dd
   name: string
+  /** Optional customer phone (admin-only; hidden from employee accounts by the server). */
+  phone?: string
   type: SessionType
   console: string
   startTime: string
@@ -228,6 +230,8 @@ export interface Customer {
   id: string
   name: string
   nameKey: string
+  /** Optional phone (admin-only). */
+  phone?: string
   lastVisitAt: number
   createdAt: number
   updatedAt: number

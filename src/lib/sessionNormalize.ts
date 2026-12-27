@@ -97,6 +97,7 @@ export function normalizeRemoteSession(id: string, raw: Record<string, unknown>)
     upiPaid: raw.upiPaid != null ? Number(raw.upiPaid) || 0 : undefined,
     alreadyPaid: raw.alreadyPaid != null ? Number(raw.alreadyPaid) || 0 : undefined,
     game: String(raw.game || ''),
+    phone: raw.phone ? String(raw.phone).trim() || undefined : undefined,
     games: normalizeGames(raw.games),
     payments: normalizePayments(raw.payments),
     friends: String(raw.friends || ''),

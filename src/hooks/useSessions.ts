@@ -98,6 +98,7 @@ export function useSessions(date: string, refreshToken = 0) {
       ...input,
       // Editing an entry never drops its payment history or game timeline
       payments: input.payments ?? existing?.payments,
+      phone: input.phone !== undefined ? input.phone || undefined : existing?.phone,
       games: input.games !== undefined ? input.games : existing?.games,
       friends: input.friends || '',
       groupId: input.groupId || null,

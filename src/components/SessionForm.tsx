@@ -21,6 +21,7 @@ import { SaleLinesPicker } from './SaleLinesPicker'
 import { Time12Input } from './Time12Input'
 import { GamePicker } from './GamePicker'
 import { splitGameNames, withPickedGames } from '../lib/games'
+import { cleanPhone, isValidPhone } from '../lib/phone'
 
 const DURATION_PRESETS = [
   { label: '30m', minutes: 30 },
@@ -68,6 +69,7 @@ export function SessionForm({
       return {
         date: initial.date,
         name: initial.name,
+        phone: initial.phone || '',
         type: normalizeSessionType(initial.type),
         console: initial.console,
         startTime: initial.startTime,
@@ -168,6 +170,7 @@ export function SessionForm({
         {
           ...form,
           ...withPickedGames(initial, splitGameNames(form.game)),
+          phone: cleanPhone(form.phone),
           name: form.name.trim(),
           date,
           drinks: drinksTotal,
@@ -194,6 +197,11 @@ export function SessionForm({
     e.preventDefault()
     if (!form.name.trim()) {
       setError('Customer name is required')
+      setTab('entry')
+      return
+    }
+    if (!isValidPhone(form.phone)) {
+      setError('Phone number looks wrong — use 7 to 15 digits, or leave it empty')
       setTab('entry')
       return
     }
@@ -282,12 +290,31 @@ export function SessionForm({
                   <div className="sm:col-span-2">
                     <CustomerNameInput
                       id="name"
+                      label="Full name"
                       value={form.name}
                       onChange={(name) => set('name', name)}
                       customers={customers}
-                      placeholder="Type name — suggestions appear"
+                      placeholder="Type full name — suggestions appear"
                       autoFocus
                       required
+                      onSelectCustomer={(c) => {
+                        if (c.phone && !form.phone) set('phone', c.phone)
+                      }}
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="field-label" htmlFor="phone">
+                      Phone (optional)
+                    </label>
+                    <input
+                      id="phone"
+                      type="tel"
+                      inputMode="tel"
+                      autoComplete="off"
+                      className="field"
+                      value={form.phone || ''}
+                      onChange={(e) => set('phone', e.target.value)}
+                      placeholder="e.g. 98765 43210"
                     />
                   </div>
                   <div className="sm:col-span-2">

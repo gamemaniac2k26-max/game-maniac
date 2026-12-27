@@ -11,6 +11,7 @@ export function CustomerNameInput({
   placeholder = 'Customer name',
   autoFocus,
   required,
+  onSelectCustomer,
 }: {
   id?: string
   label?: string
@@ -20,6 +21,8 @@ export function CustomerNameInput({
   placeholder?: string
   autoFocus?: boolean
   required?: boolean
+  /** Called when a saved customer is picked from the suggestions. */
+  onSelectCustomer?: (customer: Customer) => void
 }) {
   const [open, setOpen] = useState(false)
   const wrapRef = useRef<HTMLDivElement>(null)
@@ -86,6 +89,7 @@ export function CustomerNameInput({
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => {
                 onChange(c.name)
+                onSelectCustomer?.(c)
                 setOpen(false)
               }}
             >

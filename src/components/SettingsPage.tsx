@@ -8,6 +8,7 @@ import {
   Plus,
   Settings2,
   Trash2,
+  Contact,
   UserCog,
   UtensilsCrossed,
   Vault,
@@ -20,11 +21,12 @@ import type { AppSettings } from '../types'
 import { ReportsHub } from './reports/ReportsHub'
 import { CustomersManager } from './CustomersManager'
 import { EmployeesManager } from './EmployeesManager'
+import { CustomersDashboard } from './reports/CustomersDashboard'
 import { ExpenseManager } from './ExpenseManager'
 import { FundSection } from './FundSection'
 import { InventoryManager } from './InventoryManager'
 
-type Section = 'reports' | 'fund' | 'expense' | 'inventory' | 'food' | 'staff' | 'setup'
+type Section = 'reports' | 'customers' | 'fund' | 'expense' | 'inventory' | 'food' | 'staff' | 'setup'
 
 export function SettingsPage({
   settings,
@@ -155,7 +157,7 @@ export function SettingsPage({
         <div>
           <h1 className="text-xl font-semibold">Settings</h1>
           <p className="text-sm text-[var(--muted)]">
-            Reports · Fund · Expense · Inventory · Food · Staff · Setup
+            Reports · Customers · Fund · Expense · Inventory · Food · Staff · Setup
           </p>
         </div>
       </header>
@@ -170,6 +172,16 @@ export function SettingsPage({
         >
           <BarChart3 size={15} />
           Reports
+        </button>
+        <button
+          type="button"
+          className={`btn flex items-center justify-center gap-1 px-2 py-2 text-sm ${
+            section === 'customers' ? 'bg-white shadow-sm' : 'border-0 bg-transparent'
+          }`}
+          onClick={() => setSection('customers')}
+        >
+          <Contact size={15} />
+          Customers
         </button>
         <button
           type="button"
@@ -245,6 +257,8 @@ export function SettingsPage({
         <InventoryManager category="food" />
       ) : section === 'staff' ? (
         <EmployeesManager />
+      ) : section === 'customers' ? (
+        <CustomersDashboard />
       ) : (
         <div className="space-y-4">
           <section className="surface p-4">

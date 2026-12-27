@@ -26,6 +26,12 @@ function inWindow(date, win) {
 
 const docDate = (data) => (data && (data.date || data.dateKey)) || '';
 
+const withoutPhone = (data) => {
+  if (!data || typeof data !== 'object' || !('phone' in data)) return data;
+  const { phone: _phone, ...rest } = data;
+  return rest;
+};
+
 function stripLineCosts(lines) {
   return Array.isArray(lines) ? lines.map((l) => (l && typeof l === 'object' ? { ...l, buyPrice: 0 } : l)) : lines;
 }
@@ -37,7 +43,7 @@ function stripLineCosts(lines) {
 const EMPLOYEE = {
   sessions: {
     read: (doc) => inWindow(docDate(doc.data), SESSION_WINDOW),
-    view: (data) => ({ ...data, drinkLines: stripLineCosts(data.drinkLines), foodLines: stripLineCosts(data.foodLines) }),
+    view: (data) => withoutPhone({ ...data, drinkLines: stripLineCosts(data.drinkLines), foodLines: stripLineCosts(data.foodLines) }),
     write: true,
     canWrite: (next, prev) => inWindow(docDate(next), SESSION_WINDOW) && (!prev || inWindow(docDate(prev), SESSION_WINDOW)),
     del: (prev) => inWindow(docDate(prev), SESSION_WINDOW),
@@ -50,6 +56,8 @@ const EMPLOYEE = {
   },
   customers: {
     read: () => true,
+    // Customer phone numbers are admin-only
+    view: (data) => withoutPhone(data),
     write: true,
     canWrite: () => true,
     del: () => false,
@@ -110,6 +118,11 @@ export async function prepareWrite(auth, col, id, next, prev, helpers) {
   }
 
   if (!rule.canWrite(next, prev)) return { ok: false, status: 403, error: 'outside the allowed dates' };
+
+  // Employees never see phone numbers; a blank phone on save keeps the stored one
+  if ((col === 'sessions' || col === 'customers') && prev?.phone && !String(next.phone || '').trim()) {
+    next = { ...next, phone: prev.phone };
+  }
 
   if (col === 'sessions') {
     // Employees never see purchase costs (buyPrice is sent as 0). Put the real cost back

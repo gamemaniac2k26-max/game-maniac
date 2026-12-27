@@ -172,6 +172,7 @@ function writeLocalCustomers(customers: Customer[]) {
 
 async function upsertCustomerRecord(sessionLike: {
   name: string
+  phone?: string
   createdAt?: number
   updatedAt?: number
 }): Promise<void> {
@@ -189,8 +190,9 @@ async function upsertCustomerRecord(sessionLike: {
     const all = readLocalCustomers()
     const key = customerNameKey(name)
     const existing = all.find((c) => c.nameKey === key || c.id === id)
-    const next = touchCustomerFromSession(existing, fake)
-    if (!next) return
+    const touched = touchCustomerFromSession(existing, fake)
+    if (!touched) return
+    const next = sessionLike.phone ? { ...touched, phone: sessionLike.phone } : touched
     const idx = all.findIndex((c) => c.id === next.id)
     if (idx >= 0) all[idx] = next
     else all.push(next)
@@ -212,6 +214,8 @@ async function upsertCustomerRecord(sessionLike: {
       nameKey: customerNameKey(name),
       lastVisitAt: sessionLike.updatedAt || now,
       updatedAt: now,
+      // Only set when given, so a blank never wipes a saved number
+      ...(sessionLike.phone ? { phone: sessionLike.phone } : {}),
     },
     { merge: true },
   )

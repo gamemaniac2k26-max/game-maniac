@@ -4,6 +4,7 @@ import { downloadExcel } from '../../lib/exportTable'
 import type { Bill } from '../../lib/payments'
 import { formatMinutes, playerHistory } from '../../lib/reports'
 import { formatTime12 } from '../../lib/time'
+import { formatPhone } from '../../lib/phone'
 import type { Session } from '../../types'
 import { ExcelButton, Metric, dayLabel, rupee } from './ui'
 
@@ -20,6 +21,13 @@ export function PlayerHistoryDialog({
   onCollect: (bill: Bill) => void
 }) {
   const h = useMemo(() => playerHistory(sessions, playerKey), [sessions, playerKey])
+  const phone = useMemo(() => {
+    for (const v of h.visits) {
+      const found = v.bill.sessions.find((s) => s.phone)?.phone
+      if (found) return found
+    }
+    return ''
+  }, [h])
   const [open, setOpen] = useState<string | null>(() => h.visits.find((v) => v.bill.due > 0)?.bill.key || null)
 
   useEffect(() => {
@@ -60,6 +68,7 @@ export function PlayerHistoryDialog({
         <div className="flex items-center justify-between gap-2 border-b border-[var(--line)] px-4 py-3">
           <div className="min-w-0">
             <h2 className="truncate text-lg font-semibold">{h.name}</h2>
+            {phone && <p className="text-sm font-medium">{formatPhone(phone)}</p>}
             <p className="text-sm text-[var(--muted)]">
               {h.firstVisit ? `First visit ${dayLabel(h.firstVisit, true)} · last ${dayLabel(h.lastVisit, true)}` : 'No visits'}
             </p>

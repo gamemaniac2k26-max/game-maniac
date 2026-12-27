@@ -434,3 +434,112 @@ export function formatMinutes(min: number): string {
   if (!h) return `${r}m`
   return r ? `${h}h ${r}m` : `${h}h`
 }
+
+/* ---------------- Customers (admin) ---------------- */
+
+export interface CustomerRow {
+  key: string
+  name: string
+  phone: string
+  visits: number
+  minutes: number
+  games: { name: string; minutes: number }[]
+  spent: number
+  due: number
+  firstVisit: string
+  lastVisit: string
+  isNew: boolean
+}
+
+/**
+ * One row per customer (by name) for the period: phone, visits, total play time,
+ * play time per game, spend. Phone comes from the customer record, else the latest entry.
+ */
+export function customersReport(
+  allSessions: Session[],
+  customers: { name: string; nameKey?: string; phone?: string }[],
+  period: Pick<Period, 'from' | 'to'>,
+) {
+  const bills = buildBills(allSessions)
+  const phoneByKey = new Map<string, string>()
+  // Latest entry phone first, then the customer record overrides (edited by admin)
+  for (const b of [...bills].sort((a, b2) => a.date.localeCompare(b2.date))) {
+    const phone = b.sessions.find((s) => s.phone)?.phone
+    if (phone) phoneByKey.set(playerKey(b.name), phone)
+  }
+  for (const c of customers) {
+    if (c.phone) phoneByKey.set(playerKey(c.name), c.phone)
+  }
+  const firstEver = new Map<string, string>()
+  const dueNow = new Map<string, number>()
+  for (const b of bills) {
+    const k = playerKey(b.name)
+    const prev = firstEver.get(k)
+    if (!prev || b.date < prev) firstEver.set(k, b.date)
+    if (b.due > 0) dueNow.set(k, (dueNow.get(k) || 0) + b.due)
+  }
+
+  type Acc = Omit<CustomerRow, 'games'> & { gameMap: Map<string, { name: string; minutes: number }> }
+  const rows = new Map<string, Acc>()
+  for (const b of bills) {
+    if (!inPeriod(b.date, period)) continue
+    const k = playerKey(b.name)
+    const row: Acc = rows.get(k) || {
+      key: k,
+      name: b.name.trim() || 'Unknown',
+      phone: phoneByKey.get(k) || '',
+      visits: 0,
+      minutes: 0,
+      gameMap: new Map(),
+      spent: 0,
+      due: round(dueNow.get(k) || 0),
+      firstVisit: firstEver.get(k) || b.date,
+      lastVisit: b.date,
+      isNew: inPeriod(firstEver.get(k) || b.date, period),
+    }
+    // A group visit = the longest system time (same people on several systems)
+    const billMinutes = Math.max(0, ...b.sessions.map((s) => playMinutes(s)))
+    row.visits += 1
+    row.minutes += billMinutes
+    row.spent = round(row.spent + b.total)
+    // Game minutes for this visit, scaled to the visit's play time
+    const merged = new Map<string, { name: string; minutes: number }>()
+    for (const s of b.sessions) {
+      for (const [name, m] of minutesByGame(s)) {
+        const gk = gameKey(name) || name.toLowerCase()
+        const cur = merged.get(gk) || { name, minutes: 0 }
+        cur.minutes += m
+        merged.set(gk, cur)
+      }
+    }
+    const sum = Array.from(merged.values()).reduce((a, g) => a + g.minutes, 0)
+    const scale = sum > 0 && billMinutes > 0 ? billMinutes / sum : 1
+    for (const [gk, g] of merged) {
+      const cur = row.gameMap.get(gk) || { name: g.name, minutes: 0 }
+      cur.minutes += g.minutes * scale
+      row.gameMap.set(gk, cur)
+    }
+    if (b.date >= row.lastVisit) {
+      row.lastVisit = b.date
+      row.name = b.name.trim() || row.name
+    }
+    rows.set(k, row)
+  }
+  const list: CustomerRow[] = Array.from(rows.values())
+    .map(({ gameMap, ...r }) => ({
+      ...r,
+      minutes: Math.round(r.minutes),
+      games: Array.from(gameMap.values())
+        .map((g) => ({ name: g.name, minutes: Math.round(g.minutes) }))
+        .filter((g) => g.minutes > 0)
+        .sort((a, b) => b.minutes - a.minutes),
+    }))
+    .sort((a, b) => b.minutes - a.minutes || b.visits - a.visits)
+  return {
+    rows: list,
+    total: list.length,
+    withPhone: list.filter((r) => r.phone).length,
+    newCustomers: list.filter((r) => r.isNew).length,
+    totalMinutes: list.reduce((s, r) => s + r.minutes, 0),
+  }
+}

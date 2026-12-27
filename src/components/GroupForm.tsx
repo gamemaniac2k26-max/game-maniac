@@ -22,6 +22,7 @@ import { CustomerNameInput } from './CustomerNameInput'
 import { SaleLinesPicker } from './SaleLinesPicker'
 import { Time12Input } from './Time12Input'
 import { GamePicker } from './GamePicker'
+import { cleanPhone, isValidPhone } from '../lib/phone'
 
 const DURATION_PRESETS = [
   { label: '30m', minutes: 30 },
@@ -71,6 +72,7 @@ export function GroupForm({
   const { customers } = useCustomers()
   const [name, setName] = useState(initial?.name || '')
   const [friends, setFriends] = useState(initial?.friends || '')
+  const [phone, setPhone] = useState(() => initial?.sessions.find((s) => s.phone)?.phone || '')
   const [paymentMode, setPaymentMode] = useState<PaymentMode>(initial?.paymentMode || 'Cash')
   const [status, setStatus] = useState<SessionStatus>(initial?.status || 'Pending')
   const [pending, setPending] = useState(initial?.pending || 0)
@@ -169,6 +171,7 @@ export function GroupForm({
         shared: {
           date,
           name: name.trim(),
+          phone: cleanPhone(phone),
           type: convertingSolo || !initial ? type : initial.type || type,
           drinks,
           chips,
@@ -206,6 +209,10 @@ export function GroupForm({
     e.preventDefault()
     if (!name.trim()) {
       setError('Group / customer name is required')
+      return
+    }
+    if (!isValidPhone(phone)) {
+      setError('Phone number looks wrong — use 7 to 15 digits, or leave it empty')
       return
     }
     if (stations.length === 0) {
@@ -291,14 +298,33 @@ export function GroupForm({
           <>
           <CustomerNameInput
             id="g-name"
-            label="Group / lead name"
+            label="Group / lead full name"
             value={name}
             onChange={setName}
             customers={customers}
-            placeholder="Type name — suggestions appear"
+            placeholder="Type full name — suggestions appear"
             autoFocus
             required
+            onSelectCustomer={(c) => {
+              if (c.phone && !phone) setPhone(c.phone)
+            }}
           />
+
+          <div>
+            <label className="field-label" htmlFor="g-phone">
+              Phone (optional)
+            </label>
+            <input
+              id="g-phone"
+              type="tel"
+              inputMode="tel"
+              autoComplete="off"
+              className="field"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="e.g. 98765 43210"
+            />
+          </div>
 
           <div>
             <label className="field-label" htmlFor="g-friends">
