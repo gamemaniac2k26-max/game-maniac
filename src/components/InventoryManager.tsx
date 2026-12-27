@@ -46,7 +46,7 @@ export function InventoryManager({ category }: { category: InventoryCategory }) 
   const title = isDrink ? 'Drinks inventory' : 'Food menu'
   const subtitle = isDrink
     ? 'Add stock with buy & sell price. Profit % is calculated automatically.'
-    : `Game Maniac café menu · prices rounded to ₹10 · ${FOOD_MARGIN * 100}% profit margin`
+    : `Game Maniac café menu · ${FOOD_MARGIN * 100}% profit margin`
 
   const grouped = useMemo(() => groupItems(items), [items])
 
@@ -99,7 +99,7 @@ export function InventoryManager({ category }: { category: InventoryCategory }) 
     if (
       !confirm(
         items.length
-          ? 'Replace the current food menu with the Game Maniac menu (rounded prices)?'
+          ? 'Replace the current food menu with the Game Maniac menu card (Dec 2026 prices)? Items not on the card are removed.'
           : 'Load the Game Maniac food menu now?',
       )
     ) {

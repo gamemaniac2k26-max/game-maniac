@@ -10,6 +10,7 @@ import {
   HardDrive,
   List,
   LogOut,
+  UtensilsCrossed,
   Menu,
   MonitorSmartphone,
   Plus,
@@ -28,6 +29,7 @@ import { GroupForm } from './components/GroupForm'
 import { GroupsPanel } from './components/GroupsPanel'
 import { MarkPaidDialog } from './components/MarkPaidDialog'
 import { LoginGate } from './components/LoginGate'
+import { DayItemsDialog } from './components/DayItemsDialog'
 import { SessionCard } from './components/SessionCard'
 import { SessionForm } from './components/SessionForm'
 import { SettingsGate } from './components/SettingsGate'
@@ -76,6 +78,7 @@ const EMPLOYEE_DAYS_AHEAD = 90
 function Dashboard({ user, onLogout }: { user: AuthUser; onLogout: () => void }) {
   const isAdmin = user.role === 'admin'
   const [date, setDate] = useState(() => todayKey())
+  const [itemsOpen, setItemsOpen] = useState(false)
   /** When true, dashboard follows the live 6 AM→6 AM café day automatically. */
   const [pinToLiveDay, setPinToLiveDay] = useState(true)
   const [view, setView] = useState<'log' | 'settings'>('log')
@@ -364,6 +367,17 @@ function Dashboard({ user, onLogout }: { user: AuthUser; onLogout: () => void })
             >
               Today
             </button>
+            {isAdmin && (
+            <button
+              type="button"
+              className="btn btn-ghost shrink-0 whitespace-nowrap px-3 py-2 text-sm"
+              onClick={() => setItemsOpen(true)}
+              title="Food sold with customer names · copy to Excel"
+            >
+              <UtensilsCrossed size={15} />
+              <span className="hidden xs:inline sm:inline">Food</span>
+            </button>
+            )}
             {isAdmin && (
             <button
               type="button"
@@ -719,6 +733,10 @@ function Dashboard({ user, onLogout }: { user: AuthUser; onLogout: () => void })
               await endSession(endingSession.id, { endTime, price, drinks, food, chips })
             }}
           />
+        )}
+
+        {itemsOpen && isAdmin && (
+          <DayItemsDialog date={date} sessions={sessions} onClose={() => setItemsOpen(false)} />
         )}
 
         {collectTarget && (
