@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   CalendarDays,
   CalendarRange,
@@ -28,14 +28,14 @@ import { SystemsTab } from './SystemsTab'
 
 type Tab = 'day' | 'month' | 'players' | 'drinks' | 'systems' | 'games' | 'dues'
 
-const TABS: { id: Tab; label: string; icon: typeof CalendarDays }[] = [
-  { id: 'day', label: 'Day', icon: CalendarDays },
-  { id: 'month', label: 'Month', icon: CalendarRange },
-  { id: 'players', label: 'Players', icon: Users },
-  { id: 'drinks', label: 'Drinks & stock', icon: CupSoda },
-  { id: 'systems', label: 'Systems', icon: MonitorSmartphone },
-  { id: 'games', label: 'Games', icon: Gamepad2 },
-  { id: 'dues', label: 'Dues', icon: Receipt },
+const TABS: { id: Tab; label: string; hint: string; icon: typeof CalendarDays }[] = [
+  { id: 'day', label: 'Day', hint: 'Today’s money & sales', icon: CalendarDays },
+  { id: 'month', label: 'Month', hint: 'Revenue, expenses, P&L', icon: CalendarRange },
+  { id: 'players', label: 'Players', hint: 'Visits & history', icon: Users },
+  { id: 'drinks', label: 'Drinks & stock', hint: 'Sold, profit, low stock', icon: CupSoda },
+  { id: 'systems', label: 'Systems', hint: 'Console usage', icon: MonitorSmartphone },
+  { id: 'games', label: 'Games', hint: 'Most & least played', icon: Gamepad2 },
+  { id: 'dues', label: 'Dues', hint: 'Pending & credit', icon: Receipt },
 ]
 
 /** Admin reports (Settings → Reports). All data is loaded once and refreshed on demand. */
@@ -50,6 +50,16 @@ export function ReportsHub({ initialDate, settings }: { initialDate: string; set
   })
   const [sessions, setSessions] = useState<Session[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadedAt, setLoadedAt] = useState<Date | null>(null)
+  const mobileNav = useRef<HTMLElement | null>(null)
+
+  // Keep the chosen report visible in the phone tab row (scrolls the row only, never the page)
+  useEffect(() => {
+    const nav = mobileNav.current
+    const btn = nav?.querySelector<HTMLElement>(`[data-report-tab="${tab}"]`)
+    if (!nav || !btn) return
+    nav.scrollTo({ left: btn.offsetLeft - (nav.clientWidth - btn.offsetWidth) / 2, behavior: 'smooth' })
+  }, [tab])
   const [error, setError] = useState<string | null>(null)
   const [historyKey, setHistoryKey] = useState<string | null>(null)
   const [collect, setCollect] = useState<Bill | null>(null)
@@ -62,6 +72,7 @@ export function ReportsHub({ initialDate, settings }: { initialDate: string; set
     setLoading(true)
     try {
       setSessions(await loadAllSessions())
+      setLoadedAt(new Date())
       setError(null)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load entries')
@@ -85,35 +96,108 @@ export function ReportsHub({ initialDate, settings }: { initialDate: string; set
 
   const shared = { sessions, today, onOpenPlayer: setHistoryKey }
 
+  const updated = loadedAt
+    ? loadedAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+    : null
+
   return (
-    <div className="space-y-4">
-      <div className="flex items-center gap-2">
-        <div className="tab-scroll flex-1 rounded-xl bg-[var(--bg-soft)] p-1">
-          {TABS.map(({ id, label, icon: Icon }) => (
+    <div className="lg:grid lg:grid-cols-[230px_minmax(0,1fr)] lg:items-start lg:gap-5">
+      {/* Wide screens: report menu on the side */}
+      <nav aria-label="Reports" className="hidden lg:sticky lg:top-4 lg:block">
+        <div className="rounded-2xl border border-[var(--line)] bg-white p-2">
+          <p className="px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--muted)]">
+            Reports
+          </p>
+          <ul className="space-y-0.5">
+            {TABS.map(({ id, label, hint, icon: Icon }) => {
+              const active = tab === id
+              return (
+                <li key={id}>
+                  <button
+                    type="button"
+                    aria-current={active ? 'page' : undefined}
+                    onClick={() => chooseTab(id)}
+                    className={`group relative flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors ${
+                      active ? 'bg-[var(--accent-soft)] text-[var(--accent-strong)]' : 'text-[var(--ink)] hover:bg-[var(--bg)]'
+                    }`}
+                  >
+                    {active && <span className="absolute inset-y-2 left-0 w-1 rounded-full bg-[var(--accent)]" aria-hidden="true" />}
+                    <span
+                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                        active ? 'bg-white text-[var(--accent-strong)]' : 'bg-[var(--bg-soft)] text-[var(--muted)] group-hover:text-[var(--ink)]'
+                      }`}
+                    >
+                      <Icon size={16} />
+                    </span>
+                    <span className="min-w-0">
+                      <span className={`block text-sm ${active ? 'font-semibold' : 'font-medium'}`}>{label}</span>
+                      <span className="block truncate text-[11px] text-[var(--muted)]">{hint}</span>
+                    </span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+          <div className="mt-2 flex items-center justify-between gap-2 border-t border-[var(--line)] px-2 pt-2">
+            <p className="text-[11px] leading-tight text-[var(--muted)]">
+              {updated ? (
+                <>
+                  Updated
+                  <br />
+                  {updated}
+                </>
+              ) : (
+                'Loading…'
+              )}
+            </p>
             <button
-              key={id}
               type="button"
-              className={`btn flex items-center justify-center gap-1 whitespace-nowrap px-2.5 py-2 text-sm ${
-                tab === id ? 'bg-white shadow-sm' : 'border-0 bg-transparent'
-              }`}
-              onClick={() => chooseTab(id)}
+              className="btn btn-ghost shrink-0 px-2.5 py-1.5 text-xs"
+              onClick={() => void reload()}
+              aria-label="Refresh reports"
             >
-              <Icon size={15} />
-              {label}
+              <RefreshCw size={13} className={loading ? 'animate-spin' : ''} /> Refresh
             </button>
-          ))}
+          </div>
         </div>
+      </nav>
+
+      {/* Phones / tablets: one scrolling row of report names */}
+      <div className="mb-4 flex items-center gap-2 lg:hidden">
+        <nav ref={mobileNav} aria-label="Reports" className="-mb-px flex flex-1 gap-1 overflow-x-auto border-b border-[var(--line)] [scrollbar-width:none]">
+          {TABS.map(({ id, label, icon: Icon }) => {
+            const active = tab === id
+            return (
+              <button
+                key={id}
+                type="button"
+                aria-current={active ? 'page' : undefined}
+                data-report-tab={id}
+                onClick={() => chooseTab(id)}
+                className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm transition-colors ${
+                  active
+                    ? 'border-[var(--accent)] font-semibold text-[var(--accent-strong)]'
+                    : 'border-transparent text-[var(--muted)] hover:text-[var(--ink)]'
+                }`}
+              >
+                <Icon size={15} />
+                {label}
+              </button>
+            )
+          })}
+        </nav>
         <button
           type="button"
           className="btn btn-ghost shrink-0 p-2.5"
           onClick={() => void reload()}
           aria-label="Refresh reports"
-          title="Refresh reports"
+          title={updated ? `Updated ${updated}` : 'Refresh reports'}
         >
           <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
         </button>
       </div>
 
+      <div className="min-w-0 space-y-4">
       {error && (
         <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-3 text-sm text-[var(--danger)]">{error}</p>
       )}
@@ -134,6 +218,8 @@ export function ReportsHub({ initialDate, settings }: { initialDate: string; set
       ) : (
         <DuesTab {...shared} onCollect={setCollect} />
       )}
+
+      </div>
 
       {historyKey && (
         <PlayerHistoryDialog
