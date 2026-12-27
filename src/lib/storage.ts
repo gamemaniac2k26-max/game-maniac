@@ -298,7 +298,8 @@ export function subscribeCustomers(
       if (!db || cancelled) return
       if (!purged) {
         purged = true
-        await purgeInvalidCustomers()
+        // Cleanup is admin-only on the server; never block loading customers on it
+        await purgeInvalidCustomers().catch(() => 0)
       }
       const { collection, onSnapshot } = await import('./apiDb')
       unsub = onSnapshot(

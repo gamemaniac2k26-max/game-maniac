@@ -9,6 +9,7 @@ import {
   FileSpreadsheet,
   HardDrive,
   List,
+  LogOut,
   Menu,
   MonitorSmartphone,
   Plus,
@@ -26,7 +27,7 @@ import { EndSessionDialog } from './components/EndSessionDialog'
 import { GroupForm } from './components/GroupForm'
 import { GroupsPanel } from './components/GroupsPanel'
 import { MarkPaidDialog } from './components/MarkPaidDialog'
-import { PinGate } from './components/PinGate'
+import { LoginGate } from './components/LoginGate'
 import { SessionCard } from './components/SessionCard'
 import { SessionForm } from './components/SessionForm'
 import { SettingsGate } from './components/SettingsGate'
@@ -46,6 +47,15 @@ import {
 } from './lib/businessDay'
 import { soloToGroupDraft } from './lib/defaults'
 import { exportDayExcel } from './lib/exportDayExcel'
+import {
+  AUTH_EXPIRED_EVENT,
+  type AuthUser,
+  fetchShopName,
+  getStoredUser,
+  logout as logoutRequest,
+  verifySession,
+} from './lib/auth'
+import { AuthContext } from './lib/role'
 import { getStorageMode, migrateLocalToCloudIfNeeded } from './lib/storage'
 import {
   compareSortKeys,
@@ -59,7 +69,12 @@ import { sessionTotal } from './types'
 type Tab = 'entries' | 'groups' | 'systems' | 'ending' | 'bookings'
 type CreateMode = 'solo' | 'group' | null
 
-export default function App() {
+/** Employees can look back one café day (past-midnight entries) and ahead for bookings. */
+const EMPLOYEE_DAYS_BACK = 1
+const EMPLOYEE_DAYS_AHEAD = 90
+
+function Dashboard({ user, onLogout }: { user: AuthUser; onLogout: () => void }) {
+  const isAdmin = user.role === 'admin'
   const [date, setDate] = useState(() => todayKey())
   /** When true, dashboard follows the live 6 AM→6 AM café day automatically. */
   const [pinToLiveDay, setPinToLiveDay] = useState(true)
@@ -84,7 +99,6 @@ export default function App() {
   const [refreshToken, setRefreshToken] = useState(0)
   const [refreshing, setRefreshing] = useState(false)
   const [entrySearch, setEntrySearch] = useState('')
-  const [unlocked, setUnlocked] = useState(() => sessionStorage.getItem('gz_unlocked') === '1')
   const { settings, update } = useSettings()
   const {
     sessions,
@@ -116,14 +130,14 @@ export default function App() {
   }, [liveDay, pinToLiveDay, date])
 
   useEffect(() => {
-    if (mode !== 'cloud') return
+    if (mode !== 'cloud' || !isAdmin) return
     void migrateLocalToCloudIfNeeded().then((result) => {
       if (result.migrated) {
         // Force refresh of today's list after upload
         window.dispatchEvent(new Event('gz-sessions'))
       }
     })
-  }, [mode])
+  }, [mode, isAdmin])
 
   const titleDate = useMemo(() => {
     try {
@@ -134,9 +148,16 @@ export default function App() {
     }
   }, [date])
 
+  const minDate = isAdmin ? undefined : shiftBusinessDay(liveDay, -EMPLOYEE_DAYS_BACK)
+  const maxDate = isAdmin ? undefined : shiftBusinessDay(liveDay, EMPLOYEE_DAYS_AHEAD)
+
   function goToDay(next: string, followLive: boolean) {
+    if (!next) return
+    let target = next
+    if (minDate && target < minDate) target = minDate
+    if (maxDate && target > maxDate) target = maxDate
     setPinToLiveDay(followLive)
-    setDate(next)
+    setDate(target)
   }
 
   const stations = useMemo(
@@ -188,11 +209,7 @@ export default function App() {
     setEndingSession(session)
   }
 
-  if (settings.pin && !unlocked) {
-    return <PinGate shopName={settings.shopName} pin={settings.pin} onUnlock={() => setUnlocked(true)} />
-  }
-
-  if (view === 'settings') {
+  if (view === 'settings' && isAdmin) {
     if (!settingsUnlocked) {
       return (
         <SettingsGate
@@ -251,6 +268,11 @@ export default function App() {
                 </p>
                 <h1 className="mt-0.5 text-xl font-bold tracking-tight sm:text-2xl">Dashboard</h1>
                 <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--muted)]">
+                  {!isAdmin && (
+                    <span className="chip bg-sky-100 text-sky-900" title="Employee account">
+                      {user.displayName}
+                    </span>
+                  )}
                   <span className="inline-flex items-center gap-1">
                     {mode === 'cloud' ? <Cloud size={12} /> : <HardDrive size={12} />}
                     {mode === 'cloud' ? 'Live sync on' : 'Local mode'}
@@ -278,16 +300,29 @@ export default function App() {
               >
                 <RefreshCw size={20} className={refreshing || loading ? 'animate-spin' : ''} />
               </button>
+              {isAdmin && (
+                <button
+                  type="button"
+                  className="btn btn-ghost p-2.5"
+                  onClick={() => {
+                    setSettingsUnlocked(false)
+                    setView('settings')
+                  }}
+                  aria-label="Settings"
+                >
+                  <Settings size={20} />
+                </button>
+              )}
               <button
                 type="button"
                 className="btn btn-ghost p-2.5"
                 onClick={() => {
-                  setSettingsUnlocked(false)
-                  setView('settings')
+                  if (confirm(`Log out ${user.displayName}?`)) onLogout()
                 }}
-                aria-label="Settings"
+                aria-label="Log out"
+                title={`Logged in as ${user.displayName} · Log out`}
               >
-                <Settings size={20} />
+                <LogOut size={20} />
               </button>
             </div>
           </div>
@@ -298,6 +333,7 @@ export default function App() {
               className="btn btn-ghost shrink-0 p-2.5"
               onClick={() => goToDay(shiftBusinessDay(date, -1), false)}
               aria-label="Previous café day"
+              disabled={!!minDate && date <= minDate}
             >
               <ChevronLeft size={18} />
             </button>
@@ -305,6 +341,8 @@ export default function App() {
               type="date"
               className="field py-2 text-center font-medium"
               value={date}
+              min={minDate}
+              max={maxDate}
               onChange={(e) => goToDay(e.target.value, false)}
               title="Café day starts at 6 AM"
             />
@@ -313,6 +351,7 @@ export default function App() {
               className="btn btn-ghost shrink-0 p-2.5"
               onClick={() => goToDay(shiftBusinessDay(date, 1), false)}
               aria-label="Next café day"
+              disabled={!!maxDate && date >= maxDate}
             >
               <ChevronRight size={18} />
             </button>
@@ -324,6 +363,7 @@ export default function App() {
             >
               Today
             </button>
+            {isAdmin && (
             <button
               type="button"
               className="btn btn-ghost shrink-0 whitespace-nowrap px-3 py-2 text-sm"
@@ -338,6 +378,7 @@ export default function App() {
               <FileSpreadsheet size={15} />
               <span className="hidden xs:inline sm:inline">Excel</span>
             </button>
+            )}
           </div>
 
           <div className="tab-scroll mt-3">
@@ -405,8 +446,7 @@ export default function App() {
         <p className="mb-3 text-sm text-[var(--muted)]">
           {titleDate}
           {isToday ? ' · live timers (past midnight OK until 6 AM)' : ''}
-          {' · '}
-          Open Settings → Fund for monthly P&L
+          {isAdmin && ' · Open Settings → Fund for monthly P&L'}
         </p>
 
         {tab === 'ending' ? (
@@ -702,5 +742,64 @@ export default function App() {
         )}
       </div>
     </div>
+  )
+}
+
+/**
+ * Login shell: shows the login screen until the admin (shop PIN) or an employee
+ * signs in, then the dashboard with that role. The server enforces every permission;
+ * the UI just hides what a role cannot use.
+ */
+export default function App() {
+  const [user, setUser] = useState<AuthUser | null>(() => getStoredUser())
+  const [checking, setChecking] = useState(() => !!getStoredUser())
+  const [shopName, setShopName] = useState('Gaming Zone')
+
+  useEffect(() => {
+    void fetchShopName().then(setShopName)
+  }, [])
+
+  // Re-check a saved login (e.g. employee deactivated or password reset since)
+  useEffect(() => {
+    if (!getStoredUser()) return
+    let cancelled = false
+    void verifySession().then((u) => {
+      if (cancelled) return
+      setUser(u)
+      setChecking(false)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEffect(() => {
+    const onExpired = () => setUser(null)
+    window.addEventListener(AUTH_EXPIRED_EVENT, onExpired)
+    return () => window.removeEventListener(AUTH_EXPIRED_EVENT, onExpired)
+  }, [])
+
+  if (checking) {
+    return (
+      <div className="flex min-h-svh items-center justify-center text-sm text-[var(--muted)]">
+        Loading…
+      </div>
+    )
+  }
+
+  if (!user) {
+    return <LoginGate shopName={shopName} onLogin={setUser} />
+  }
+
+  return (
+    <AuthContext.Provider value={user}>
+      <Dashboard
+        key={user.id}
+        user={user}
+        onLogout={() => {
+          void logoutRequest().then(() => setUser(null))
+        }}
+      />
+    </AuthContext.Provider>
   )
 }

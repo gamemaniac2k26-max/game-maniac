@@ -8,6 +8,7 @@ import {
   Plus,
   Settings2,
   Trash2,
+  UserCog,
   UtensilsCrossed,
   Vault,
   Wallet,
@@ -16,11 +17,12 @@ import { exportAllLocal, getStorageMode, importAllLocal } from '../lib/storage'
 import type { AppSettings } from '../types'
 import { AnalyticsReports } from './AnalyticsReports'
 import { CustomersManager } from './CustomersManager'
+import { EmployeesManager } from './EmployeesManager'
 import { ExpenseManager } from './ExpenseManager'
 import { FundSection } from './FundSection'
 import { InventoryManager } from './InventoryManager'
 
-type Section = 'reports' | 'fund' | 'expense' | 'inventory' | 'food' | 'setup'
+type Section = 'reports' | 'fund' | 'expense' | 'inventory' | 'food' | 'staff' | 'setup'
 
 export function SettingsPage({
   settings,
@@ -102,7 +104,7 @@ export function SettingsPage({
         <div>
           <h1 className="text-xl font-semibold">Settings</h1>
           <p className="text-sm text-[var(--muted)]">
-            Reports · Fund · Expense · Inventory · Food · Setup
+            Reports · Fund · Expense · Inventory · Food · Staff · Setup
           </p>
         </div>
       </header>
@@ -161,6 +163,16 @@ export function SettingsPage({
         <button
           type="button"
           className={`btn flex items-center justify-center gap-1 px-2 py-2 text-sm ${
+            section === 'staff' ? 'bg-white shadow-sm' : 'border-0 bg-transparent'
+          }`}
+          onClick={() => setSection('staff')}
+        >
+          <UserCog size={15} />
+          Staff
+        </button>
+        <button
+          type="button"
+          className={`btn flex items-center justify-center gap-1 px-2 py-2 text-sm ${
             section === 'setup' ? 'bg-white shadow-sm' : 'border-0 bg-transparent'
           }`}
           onClick={() => setSection('setup')}
@@ -180,6 +192,8 @@ export function SettingsPage({
         <InventoryManager category="drink" />
       ) : section === 'food' ? (
         <InventoryManager category="food" />
+      ) : section === 'staff' ? (
+        <EmployeesManager />
       ) : (
         <div className="space-y-4">
           <section className="surface p-4">
@@ -236,14 +250,14 @@ export function SettingsPage({
             </div>
             <div>
               <label className="field-label" htmlFor="pin">
-                Optional PIN lock
+                Admin PIN (admin login)
               </label>
               <input
                 id="pin"
                 className="field"
                 value={draft.pin}
                 onChange={(e) => setDraft((p) => ({ ...p, pin: e.target.value }))}
-                placeholder="Leave empty for no lock"
+                placeholder="Empty = admin logs in with the Settings password"
                 inputMode="numeric"
               />
             </div>

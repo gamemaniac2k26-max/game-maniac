@@ -6,6 +6,7 @@
  */
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { getAuthToken, notifyAuthExpired } from './auth'
 export type DocumentData = { [field: string]: any }
 export type Unsubscribe = () => void
 
@@ -73,11 +74,19 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T |
     headers: {
       'Content-Type': 'application/json',
       ...(APP_TOKEN ? { 'x-app-token': APP_TOKEN } : {}),
+      ...(getAuthToken() ? { Authorization: `Bearer ${getAuthToken()}` } : {}),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
     cache: 'no-store',
   })
   if (res.status === 404 && method === 'GET') return null
+  if (res.status === 401) {
+    notifyAuthExpired()
+    throw new Error('Please log in again')
+  }
+  if (res.status === 403) {
+    throw new Error('Not allowed for this account')
+  }
   if (!res.ok) {
     throw new Error(`Server error (${res.status}) on ${method} ${url}`)
   }

@@ -44,6 +44,34 @@ For hot reload, run `npm start` and in another terminal `npm run dev`
    DB_HOST=... DB_USER=... DB_PASSWORD=... DB_NAME=... npm run import-data -- firestore-export.json
    ```
 
+## Logins and roles
+- **Admin** logs in on the *Admin* tab with the shop PIN (Settings → Setup → Admin PIN).
+  If no PIN is set, the admin password is `ADMIN_PASSWORD` (env), defaulting to the old Settings password.
+  Admin access is unchanged: everything, including Settings (still behind the Settings password).
+- **Employees** log in on the *Employee* tab with a username + password created by the admin in
+  **Settings → Staff** (create, edit, reset password, deactivate / reactivate). Passwords are stored as scrypt hashes.
+- Employees get the operational dashboard only: add / edit / end / pause entries and groups, collect payment,
+  bookings, customers autocomplete, selling food & drinks (stock goes down).
+  They do **not** get: Settings, Reports, Fund, Expenses, P&L, the Excel export, purchase costs (`buyPrice`),
+  the admin PIN, or entries older than yesterday.
+- This is enforced **on the server** (`server/policy.mjs`), not just hidden in the UI:
+  every `/api` call needs a login token; employee requests to `expenses`, `fundEntries`, `/api/admin/*`
+  or any unknown collection get 403; `meta/settings` is returned without the PIN and is read-only;
+  inventory and session lines are returned with `buyPrice: 0` and the real cost is restored on save;
+  inventory writes may only change `stock`; sessions are limited to yesterday → tomorrow and bookings to
+  yesterday → 90 days ahead. Deactivating an employee or resetting their password signs them out at once.
+- Logins last per browser tab (like the old PIN) and expire after 24 h without use. Repeated wrong PINs /
+  passwords lock that login for 15 minutes.
+
+| Endpoint | Who | Purpose |
+|---|---|---|
+| `GET /api/auth/info` | anyone | shop name for the login screen |
+| `POST /api/auth/login` | anyone | `{mode:'admin', pin}` or `{mode:'employee', username, password}` → `{token, user}` |
+| `GET /api/auth/me`, `POST /api/auth/logout` | logged in | current user / sign out |
+| `GET/POST /api/admin/employees`, `PATCH /api/admin/employees/:id` | admin | list, create, edit / reset password / `active` |
+
+Send the token as `Authorization: Bearer <token>`.
+
 ## API
 | Method | Path | Body / query | Returns |
 |---|---|---|---|
@@ -55,5 +83,4 @@ For hot reload, run `npm start` and in another terminal `npm run dev`
 
 Collections: `sessions`, `bookings`, `customers`, `inventory`, `expenses`, `fundEntries`, `meta` (doc `settings`).
 
-**Security note:** like the old Firestore rules (open read/write), the API is open to anyone who knows
-the URL; the PIN only locks the UI. Set `APP_TOKEN` for basic protection.
+**Security:** every data call requires a login (see *Logins and roles*).

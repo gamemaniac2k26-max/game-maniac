@@ -3,6 +3,7 @@ import { ChevronDown, Minus, Plus, Search, X } from 'lucide-react'
 import { FOOD_MENU_GROUPS } from '../lib/foodMenu'
 import type { InventoryItem, SaleLine } from '../types'
 import { FOOD_MARGIN, foodBuyFromSell } from '../types'
+import { useIsAdmin } from '../lib/role'
 
 function lineKey(line: SaleLine) {
   return `${line.category}:${line.itemId}`
@@ -92,6 +93,7 @@ export function SaleLinesPicker({
     setQty(item, qty + 1)
   }
 
+  const isAdmin = useIsAdmin()
   const total = lines.reduce((sum, l) => sum + l.qty * l.sellPrice, 0)
   const profit = lines.reduce((sum, l) => sum + l.qty * (l.sellPrice - l.buyPrice), 0)
   const selectedItems = items.filter((item) => (qtyMap.get(`${item.category}:${item.id}`) || 0) > 0)
@@ -99,7 +101,8 @@ export function SaleLinesPicker({
   if (items.length === 0) {
     return (
       <div className="rounded-xl border border-dashed border-[var(--line)] px-3 py-3 text-sm text-[var(--muted)]">
-        No {title.toLowerCase()} in inventory yet. Add them in Settings → Inventory / Food.
+        No {title.toLowerCase()} in inventory yet.{' '}
+        {isAdmin ? 'Add them in Settings → Inventory / Food.' : 'Ask the admin to add them.'}
       </div>
     )
   }
@@ -189,8 +192,8 @@ export function SaleLinesPicker({
         <div className="text-xs font-medium text-[var(--muted)]">
           ₹{total}
           {lines.length > 0 ? ` · ${lines.reduce((s, l) => s + l.qty, 0)} items` : ''}
-          {title === 'Food' ? ` · ${FOOD_MARGIN * 100}%` : ''}
-          {lines.length > 0 ? ` · profit ₹${Math.round(profit)}` : ''}
+          {isAdmin && title === 'Food' ? ` · ${FOOD_MARGIN * 100}%` : ''}
+          {isAdmin && lines.length > 0 ? ` · profit ₹${Math.round(profit)}` : ''}
         </div>
       </div>
 

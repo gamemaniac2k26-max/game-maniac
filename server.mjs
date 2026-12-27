@@ -1,13 +1,18 @@
 // Game Maniac API + static site server (replaces Firebase Hosting + Firestore)
-// Env: DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME, PORT, APP_TOKEN (optional)
+// Env: DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME, PORT, APP_TOKEN (optional),
+//      ADMIN_PASSWORD (admin login when no shop PIN is set; default is the old Settings password)
+// Every /api data call needs a login: admin (shop PIN) or an employee account.
 import express from 'express';
 import mysql from 'mysql2/promise';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { authenticate, registerAuthRoutes, requireAuth } from './server/auth.mjs';
+import { canDelete, canReadCollection, filterDocs, prepareWrite, viewDoc } from './server/policy.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
+app.set('trust proxy', 1); // Hostinger proxy: use the visitor IP for login rate limiting
 app.use(express.json({ limit: '2mb' }));
 
 const pool = mysql.createPool({
@@ -46,6 +51,7 @@ app.use('/api', (req, res, next) => {
 });
 
 const NAME = /^[A-Za-z0-9_-]{1,64}$/;
+const RESERVED = new Set(['auth', 'admin', '_health']);
 const ID = /^[^/]{1,191}$/;
 
 // Optional shared token. Note: anything in the browser bundle is visible to users,
@@ -56,9 +62,14 @@ app.use('/api', (req, res, next) => {
   next();
 });
 
+// Logins, then every data route requires one
+app.use('/api', authenticate(pool));
+registerAuthRoutes(app, pool);
+app.use('/api', requireAuth);
+
 function checkNames(req, res) {
   const { col, id } = req.params;
-  if (!NAME.test(col) || (id !== undefined && !ID.test(id))) {
+  if (!NAME.test(col) || RESERVED.has(col) || (id !== undefined && !ID.test(id))) {
     res.status(400).json({ error: 'bad collection or id' });
     return false;
   }
@@ -97,6 +108,7 @@ function matches(data, [field, op, value]) {
 app.get('/api/:col/_version', async (req, res, next) => {
   try {
     if (!checkNames(req, res)) return;
+    if (!canReadCollection(req.auth, req.params.col)) return res.status(403).json({ error: 'not allowed' });
     const [rows] = await pool.query('SELECT version FROM collection_versions WHERE collection = ?', [req.params.col]);
     res.json({ version: rows[0]?.version ?? 0 });
   } catch (e) { next(e); }
@@ -106,12 +118,15 @@ app.get('/api/:col/_version', async (req, res, next) => {
 app.get('/api/:col', async (req, res, next) => {
   try {
     if (!checkNames(req, res)) return;
-    const filters = req.query.where ? JSON.parse(req.query.where) : [];
+    if (!canReadCollection(req.auth, req.params.col)) return res.status(403).json({ error: 'not allowed' });
+    let filters;
+    try { filters = req.query.where ? JSON.parse(req.query.where) : []; } catch { return res.status(400).json({ error: 'bad where' }); }
+    if (!Array.isArray(filters)) return res.status(400).json({ error: 'bad where' });
     const [rows] = await pool.query('SELECT id, data FROM documents WHERE collection = ?', [req.params.col]);
     const [ver] = await pool.query('SELECT version FROM collection_versions WHERE collection = ?', [req.params.col]);
-    const docs = rows
+    const docs = filterDocs(req.auth, req.params.col, rows
       .map((r) => ({ id: r.id, data: JSON.parse(r.data) }))
-      .filter((d) => filters.every((f) => matches(d.data, f)));
+      .filter((d) => filters.every((f) => matches(d.data, f))));
     res.json({ version: ver[0]?.version ?? 0, docs });
   } catch (e) { next(e); }
 });
@@ -121,8 +136,11 @@ app.get('/api/:col/:id', async (req, res, next) => {
   try {
     if (!checkNames(req, res)) return;
     const [rows] = await pool.query('SELECT data FROM documents WHERE collection = ? AND id = ?', [req.params.col, req.params.id]);
+    if (!canReadCollection(req.auth, req.params.col)) return res.status(403).json({ error: 'not allowed' });
     if (!rows.length) return res.status(404).json({ exists: false });
-    res.json({ exists: true, id: req.params.id, data: JSON.parse(rows[0].data) });
+    const visible = viewDoc(req.auth, req.params.col, { id: req.params.id, data: JSON.parse(rows[0].data) });
+    if (!visible) return res.status(404).json({ exists: false });
+    res.json({ exists: true, id: req.params.id, data: visible.data });
   } catch (e) { next(e); }
 });
 
@@ -136,11 +154,20 @@ app.put('/api/:col/:id', async (req, res, next) => {
     if (!data || typeof data !== 'object') return res.status(400).json({ error: 'data object required' });
     const now = Date.now();
     await conn.beginTransaction();
-    let next = data;
-    if (merge) {
-      const [rows] = await conn.query('SELECT data FROM documents WHERE collection = ? AND id = ? FOR UPDATE', [col, id]);
-      if (rows.length) next = deepMerge(JSON.parse(rows[0].data), data);
+    const [rows] = await conn.query('SELECT data FROM documents WHERE collection = ? AND id = ? FOR UPDATE', [col, id]);
+    const prev = rows.length ? JSON.parse(rows[0].data) : null;
+    const candidate = merge && prev ? deepMerge(prev, data) : data;
+    const decision = await prepareWrite(req.auth, col, id, candidate, prev, {
+      getDoc: async (c, i) => {
+        const [r] = await conn.query('SELECT data FROM documents WHERE collection = ? AND id = ?', [c, i]);
+        return r.length ? JSON.parse(r[0].data) : null;
+      },
+    });
+    if (!decision.ok) {
+      await conn.rollback();
+      return res.status(decision.status).json({ error: decision.error });
     }
+    const next = decision.data;
     await conn.query(
       'INSERT INTO documents (collection, id, data, updated_at) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE data = VALUES(data), updated_at = VALUES(updated_at)',
       [col, id, JSON.stringify(next), now],
@@ -158,6 +185,12 @@ app.delete('/api/:col/:id', async (req, res, next) => {
     if (!checkNames(req, res)) return;
     const now = Date.now();
     await conn.beginTransaction();
+    const [rows] = await conn.query('SELECT data FROM documents WHERE collection = ? AND id = ? FOR UPDATE', [req.params.col, req.params.id]);
+    const prev = rows.length ? JSON.parse(rows[0].data) : null;
+    if (!canDelete(req.auth, req.params.col, prev)) {
+      await conn.rollback();
+      return res.status(403).json({ error: 'not allowed' });
+    }
     await conn.query('DELETE FROM documents WHERE collection = ? AND id = ?', [req.params.col, req.params.id]);
     await bump(conn, req.params.col, now);
     await conn.commit();
