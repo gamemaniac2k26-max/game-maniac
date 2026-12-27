@@ -3,7 +3,7 @@ import type { InventoryItem } from '../types'
 
 /** Menu prices are used exactly as printed on the menu card (no rounding). */
 export function roundMenuPrice(price: number): number {
-  return Math.round(price)
+  return Math.round(price / 10) * 10
 }
 
 type SeedRow = { group: string; name: string; price: number }

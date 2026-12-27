@@ -99,7 +99,7 @@ export function InventoryManager({ category }: { category: InventoryCategory }) 
     if (
       !confirm(
         items.length
-          ? 'Replace the current food menu with the Game Maniac menu card (Dec 2026 prices)? Items not on the card are removed.'
+          ? 'Replace the current food menu with the Game Maniac menu card (Dec 2026 prices, rounded to ₹10)? Items not on the card are removed.'
           : 'Load the Game Maniac food menu now?',
       )
     ) {
