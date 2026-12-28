@@ -20,6 +20,7 @@ import { shiftBusinessDay, todayKey } from '../lib/businessDay'
 import type { AppSettings } from '../types'
 import { ReportsHub } from './reports/ReportsHub'
 import { CustomersManager } from './CustomersManager'
+import { StaffAttendance } from './StaffAttendance'
 import { EmployeesManager } from './EmployeesManager'
 import { CustomersDashboard } from './reports/CustomersDashboard'
 import { ExpenseManager } from './ExpenseManager'
@@ -256,7 +257,10 @@ export function SettingsPage({
       ) : section === 'food' ? (
         <InventoryManager category="food" />
       ) : section === 'staff' ? (
-        <EmployeesManager />
+        <div className="space-y-4">
+          <EmployeesManager />
+          <StaffAttendance />
+        </div>
       ) : section === 'customers' ? (
         <CustomersDashboard />
       ) : (

@@ -30,6 +30,7 @@ import { GroupsPanel } from './components/GroupsPanel'
 import { MarkPaidDialog } from './components/MarkPaidDialog'
 import { LoginGate } from './components/LoginGate'
 import { DayItemsDialog } from './components/DayItemsDialog'
+import { PunchCard } from './components/PunchCard'
 import { SessionCard } from './components/SessionCard'
 import { SessionForm } from './components/SessionForm'
 import { SettingsGate } from './components/SettingsGate'
@@ -395,6 +396,8 @@ function Dashboard({ user, onLogout }: { user: AuthUser; onLogout: () => void })
             </button>
             )}
           </div>
+
+          {!isAdmin && <PunchCard />}
 
           <div className="tab-scroll mt-3">
             <button

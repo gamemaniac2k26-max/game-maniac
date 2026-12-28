@@ -8,6 +8,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { authenticate, registerAuthRoutes, requireAuth } from './server/auth.mjs';
+import { registerAttendanceRoutes } from './server/attendance.mjs';
 import { canDelete, canReadCollection, filterDocs, prepareWrite, viewDoc } from './server/policy.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -51,7 +52,7 @@ app.use('/api', (req, res, next) => {
 });
 
 const NAME = /^[A-Za-z0-9_-]{1,64}$/;
-const RESERVED = new Set(['auth', 'admin', '_health']);
+const RESERVED = new Set(['auth', 'admin', 'staff', '_health']);
 const ID = /^[^/]{1,191}$/;
 
 // Optional shared token. Note: anything in the browser bundle is visible to users,
@@ -66,6 +67,7 @@ app.use('/api', (req, res, next) => {
 app.use('/api', authenticate(pool));
 registerAuthRoutes(app, pool);
 app.use('/api', requireAuth);
+registerAttendanceRoutes(app, pool);
 
 function checkNames(req, res) {
   const { col, id } = req.params;

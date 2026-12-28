@@ -77,7 +77,7 @@ export function notifyAuthExpired() {
   window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT))
 }
 
-async function request<T>(method: string, path: string, body?: unknown, auth = true): Promise<T> {
+export async function request<T>(method: string, path: string, body?: unknown, auth = true): Promise<T> {
   const token = getAuthToken()
   const res = await fetch(API_BASE + path, {
     method,
